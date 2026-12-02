@@ -265,9 +265,30 @@ class SaleRefundService:
 
     @staticmethod
     def _sync_sale_refund_status(sale: Sale) -> None:
+        """
+        Mark the sale partial/full refunded and clear hanging payments when fully voided.
+
+        Args:
+            sale: Sale whose refund lines were just written.
+
+        Returns:
+            None.
+
+        Raises:
+            None.
+
+        Side effects:
+            Updates ``refund_status``. On full refund/rollback also clears till
+            tender, detaches settlement allocations, and drops original
+            payment/debt wallet rows (refund credits already reversed wallet).
+        """
         remaining = sale.refundable_remaining()
         if remaining <= 0:
             sale.refund_status = 'refunded'
         else:
             sale.refund_status = 'partial'
         sale.save(update_fields=['refund_status', 'updated_at'])
+        if sale.refund_status == 'refunded':
+            from sales.voided_sale_payment_cleanup import cleanup_voided_sale_payments
+
+            cleanup_voided_sale_payments(sale, apply=True)

@@ -46,7 +46,24 @@ def annotate_sale_rollback_pending(queryset):
 
 
 def rollback_sale(*, sale: Sale, reason: str, user) -> SaleRefund:
-    """Undo a mistaken sale. Original row stays; net stock and books go to zero."""
+    """
+    Undo a mistaken sale. Original row stays; net stock, books, and payments go to zero.
+
+    Runs a full refund then marks it ``rollback``. Full refund also clears till
+    tender, detaches settlement allocations, and drops original payment/debt
+    wallet rows after posting refund credits.
+
+    Args:
+        sale: Completed sale with ``refund_status=none``.
+        reason: Non-empty operator reason (1–2000 chars typical).
+        user: Acting user stored on the refund row; may be None only in tests.
+
+    Returns:
+        The created ``SaleRefund`` with ``refund_type=rollback``.
+
+    Raises:
+        ValidationError: Missing reason, sale not completed, or already refunded.
+    """
     reason = (reason or '').strip()
     if not reason:
         raise ValidationError({'reason': 'A reason is required to roll back a sale.'})

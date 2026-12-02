@@ -73,6 +73,12 @@ def unvoid_sale(*, sale: Sale, reason: str, user) -> Sale:
                 sale_item=line.sale_item,
             )
 
+    # Till tender is cleared on full void; restore it before recomputing debt.
+    from sales.voided_sale_payment_cleanup import restore_voided_tender
+
+    restore_voided_tender(sale)
+    sale.refresh_from_db()
+
     _reapply_refund_wallet_effects(sale, user=user, reason=reason)
 
     for refund in refunds:
