@@ -338,11 +338,18 @@ const Customers = () => {
     setShowModal(true);
   };
 
-  const openEdit = (customer) => {
+  const openEdit = async (customer) => {
     setEditingCustomer(customer);
     setFormData(customerFormFromRecord(customer));
     setFormErrors({});
     setShowModal(true);
+    try {
+      const res = await customersAPI.get(customer.id);
+      setFormData(customerFormFromRecord(res.data));
+      setEditingCustomer(res.data);
+    } catch (_err) {
+      // Keep the list row if the full record cannot load (GPS accuracy may be missing).
+    }
   };
 
   const closeModal = () => {

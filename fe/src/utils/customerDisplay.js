@@ -100,6 +100,9 @@ export function canQuickAddCustomerAtPos(
  */
 export function customerHasLocationPing(customer) {
   if (!customer) return false;
+  // Number(null) === 0 — treat null/blank as missing.
+  if (customer.latitude == null || customer.latitude === '') return false;
+  if (customer.longitude == null || customer.longitude === '') return false;
   const lat = Number(customer.latitude);
   const lng = Number(customer.longitude);
   return Number.isFinite(lat) && Number.isFinite(lng);

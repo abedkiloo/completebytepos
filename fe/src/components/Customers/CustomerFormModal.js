@@ -12,6 +12,7 @@ import {
 import { applyCustomerFormFieldUpdate } from '../../utils/customerFormFieldUpdate';
 import TypicalGoodsFields from './TypicalGoodsFields';
 import KenyaLocationFields from './KenyaLocationFields';
+import CustomerLocationPingFields from './CustomerLocationPingFields';
 import FormBanner from '../form/FormBanner';
 import { formBannerMessage, reportFormError } from '../../utils/formFeedback';
 
@@ -202,6 +203,17 @@ const CustomerFormModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 placeholder="0712 345 678"
               />
               {formErrors.phone && <span className="error-text">{formErrors.phone}</span>}
+            </div>
+            <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Location ping
+              <span className="ml-1 font-normal normal-case">(optional)</span>
+            </p>
+            <div className="form-group">
+              <CustomerLocationPingFields
+                formData={formData}
+                onChange={updateField}
+                disabled={loading}
+              />
             </div>
             <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Other details

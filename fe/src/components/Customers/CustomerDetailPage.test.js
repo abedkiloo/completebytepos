@@ -131,12 +131,23 @@ jest.mock('../page', () => ({
   ),
   PageLoading: () => <div>Loading…</div>,
   EmptyState: ({ title }) => <div>{title}</div>,
-  SummaryCard: ({ label, value }) => (
-    <div>
-      <span>{label}</span>
-      <span>{value}</span>
-    </div>
-  ),
+  SummaryCard: ({ label, value, onClick, pressed, testId }) =>
+    typeof onClick === 'function' ? (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={pressed ? 'true' : 'false'}
+        data-testid={testId}
+      >
+        <span>{label}</span>
+        <span>{value}</span>
+      </button>
+    ) : (
+      <div data-testid={testId}>
+        <span>{label}</span>
+        <span>{value}</span>
+      </div>
+    ),
   DataTable: ({ children }) => <table>{children}</table>,
   DataTableHeader: ({ children }) => (
     <thead>
@@ -320,5 +331,71 @@ describe('CustomerDetailPage', () => {
     expect(screen.queryByText(/Older note/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /View complete call history/i }));
     expect(screen.getByText(/Older note/)).toBeInTheDocument();
+  });
+
+  it('corrected: standing cards open ledger, orders, and invoices', async () => {
+    render(<CustomerDetailPage />);
+    await screen.findByTestId('customer-standing-cards');
+
+    fireEvent.click(screen.getByTestId('customer-card-wallet-debt'));
+    expect(mockSearchParams.get('tab')).toBe('ledger');
+    expect(screen.getByTestId('customer-card-wallet-debt')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.click(screen.getByTestId('customer-card-lifetime-sales'));
+    expect(mockSearchParams.get('tab')).toBeNull();
+    expect(screen.getByTestId('customer-card-lifetime-sales')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.click(screen.getByTestId('customer-card-debt-collected'));
+    expect(mockSearchParams.get('tab')).toBe('ledger');
+
+    fireEvent.click(screen.getByTestId('customer-card-invoice-outstanding'));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/invoices?search=${encodeURIComponent('Jane Doe')}`
+    );
+  });
+
+  it('stress: standing cards stay correct after many tab switches', async () => {
+    render(<CustomerDetailPage />);
+    await screen.findByTestId('customer-standing-cards');
+    for (let i = 0; i < 25; i += 1) {
+      fireEvent.click(screen.getByTestId('customer-card-wallet-debt'));
+      fireEvent.click(screen.getByTestId('customer-card-lifetime-sales'));
+    }
+    expect(mockSearchParams.get('tab')).toBeNull();
+    expect(screen.getByTestId('customer-card-lifetime-sales')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  it('security: standing cards stay usable without debt collect permission', async () => {
+    hasPermission.mockImplementation((_perms, module, action) => {
+      if (module === 'debt_management') return false;
+      return true;
+    });
+    render(<CustomerDetailPage />);
+    await screen.findByTestId('customer-card-wallet-debt');
+    fireEvent.click(screen.getByTestId('customer-card-wallet-debt'));
+    expect(mockSearchParams.get('tab')).toBe('ledger');
+    expect(screen.queryByRole('button', { name: /Receive payment/i })).not.toBeInTheDocument();
+  });
+
+  it('module: debt board link stays gated while KPI cards remain clickable', async () => {
+    hasPermission.mockImplementation((_perms, module, action) => {
+      if (module === 'debt_management' && action === 'view') return false;
+      if (module === 'debt_management' && action === 'update') return false;
+      return true;
+    });
+    render(<CustomerDetailPage />);
+    await screen.findByTestId('customer-card-debt-collected');
+    expect(screen.queryByRole('link', { name: /Debt board/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('customer-card-debt-collected'));
+    expect(mockSearchParams.get('tab')).toBe('ledger');
   });
 });

@@ -30,7 +30,22 @@ export const EMPTY_CUSTOMER_FORM = {
   contact_person: '',
   typical_goods: [''],
   is_active: true,
+  latitude: null,
+  longitude: null,
+  location_accuracy: null,
 };
+
+/**
+ * Coerce a GPS number from API / form state; invalid values become null.
+ *
+ * @param {unknown} value Raw latitude, longitude, or accuracy.
+ * @returns {number|null}
+ */
+function coordOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
 
 export function customerFormFromRecord(customer) {
   if (!customer) return { ...EMPTY_CUSTOMER_FORM };
@@ -55,10 +70,17 @@ export function customerFormFromRecord(customer) {
         ? customer.typical_goods
         : [''],
     is_active: customer.is_active !== undefined ? customer.is_active : true,
+    latitude: coordOrNull(customer.latitude),
+    longitude: coordOrNull(customer.longitude),
+    location_accuracy: coordOrNull(customer.location_accuracy),
   };
 }
 
 export function customerSavePayload(formData) {
+  const latitude = coordOrNull(formData.latitude);
+  const longitude = coordOrNull(formData.longitude);
+  const locationAccuracy = coordOrNull(formData.location_accuracy);
+  const hasPing = latitude != null && longitude != null;
   return {
     name: String(formData.name || '').trim(),
     customer_type: formData.customer_type,
@@ -77,6 +99,10 @@ export function customerSavePayload(formData) {
     contact_person: String(formData.contact_person || '').trim(),
     typical_goods: typicalGoodsPayload(formData.typical_goods),
     is_active: formData.is_active,
+    // Always send GPS keys so edit can update or clear a prior pin.
+    latitude: hasPing ? latitude : null,
+    longitude: hasPing ? longitude : null,
+    location_accuracy: hasPing ? locationAccuracy : null,
   };
 }
 

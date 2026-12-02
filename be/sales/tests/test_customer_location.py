@@ -145,3 +145,96 @@ class CustomerLocationPingTests(SuperAdminAPITestCase):
         self.assertLessEqual(len(msg.body), 300)
         self.assertIn('Omuwenga', msg.body)
         self.assertIn('price', msg.body.lower())
+
+    @patch('messaging.customer_notify.dispatch_outbox')
+    def test_corrected_edit_updates_gps_and_default_site(self, _dispatch):
+        """Editing a duka must accept a new snap and move the default site pin."""
+        create = self.client.post(
+            '/api/sales/customers/',
+            {
+                'name': 'Edit Ping Duka',
+                'phone': '0712000111',
+                'latitude': -1.2900,
+                'longitude': 36.8200,
+                'location_accuracy': 20,
+            },
+            format='json',
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED, create.data)
+        customer_id = create.data['id']
+        site = CustomerSite.objects.get(customer_id=customer_id, is_default=True)
+
+        patch = self.client.patch(
+            f'/api/sales/customers/{customer_id}/',
+            {
+                'name': 'Edit Ping Duka',
+                'latitude': -1.3001,
+                'longitude': 36.8301,
+                'location_accuracy': 8.5,
+            },
+            format='json',
+        )
+        self.assertEqual(patch.status_code, status.HTTP_200_OK, patch.data)
+        self.assertAlmostEqual(float(patch.data['latitude']), -1.3001, places=4)
+        site.refresh_from_db()
+        self.assertAlmostEqual(float(site.latitude), -1.3001, places=4)
+        self.assertAlmostEqual(float(site.longitude), 36.8301, places=4)
+
+    @patch('messaging.customer_notify.dispatch_outbox')
+    def test_edit_creates_default_site_when_first_snap_on_update(self, _dispatch):
+        create = self.client.post(
+            '/api/sales/customers/',
+            {'name': 'Late Snap Duka', 'phone': '0712000222'},
+            format='json',
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED, create.data)
+        customer_id = create.data['id']
+        self.assertFalse(CustomerSite.objects.filter(customer_id=customer_id).exists())
+
+        patch = self.client.patch(
+            f'/api/sales/customers/{customer_id}/',
+            {
+                'name': 'Late Snap Duka',
+                'latitude': -1.28,
+                'longitude': 36.81,
+                'location_accuracy': 15,
+            },
+            format='json',
+        )
+        self.assertEqual(patch.status_code, status.HTTP_200_OK, patch.data)
+        site = CustomerSite.objects.get(customer_id=customer_id, is_default=True)
+        self.assertAlmostEqual(float(site.latitude), -1.28, places=4)
+
+    def test_security_unauthenticated_cannot_patch_location(self):
+        customer = Customer.objects.create(name='Sec Loc', phone='0712000333')
+        client = self.client.__class__()
+        response = client.patch(
+            f'/api/sales/customers/{customer.id}/',
+            {'latitude': -1.2, 'longitude': 36.8},
+            format='json',
+        )
+        self.assertIn(
+            response.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+
+    def test_stress_repeated_location_patches_stay_consistent(self):
+        customer = Customer.objects.create(name='Stress Loc', phone='0712000444')
+        for i in range(12):
+            lat = -1.20 - (i * 0.001)
+            lng = 36.80 + (i * 0.001)
+            response = self.client.patch(
+                f'/api/sales/customers/{customer.id}/',
+                {
+                    'name': 'Stress Loc',
+                    'latitude': lat,
+                    'longitude': lng,
+                    'location_accuracy': 10 + i,
+                },
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        customer.refresh_from_db()
+        site = CustomerSite.objects.get(customer=customer, is_default=True)
+        self.assertAlmostEqual(float(customer.latitude), -1.211, places=3)
+        self.assertAlmostEqual(float(site.latitude), float(customer.latitude), places=4)

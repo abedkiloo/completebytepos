@@ -12,13 +12,36 @@ describe('customerFormState', () => {
       phone: '0712345678',
       gender: 'female',
       typical_goods: ['cement'],
+      latitude: -1.2921,
+      longitude: 36.8219,
+      location_accuracy: 12,
     });
     expect(form.name).toBe('Wambua Hardware');
     expect(form.owner_name).toBe('Jane');
     expect(form.gender).toBe('female');
     expect(form.typical_goods).toEqual(['cement']);
+    expect(form.latitude).toBeCloseTo(-1.2921);
+    expect(form.longitude).toBeCloseTo(36.8219);
     expect(customerSavePayload(form).phone).toBe('0712345678');
     expect(customerSavePayload(form).gender).toBe('female');
+    expect(customerSavePayload(form).latitude).toBeCloseTo(-1.2921);
+    expect(customerSavePayload(form).longitude).toBeCloseTo(36.8219);
+  });
+
+  it('corrected: save payload can clear a prior GPS pin on edit', () => {
+    const form = customerFormFromRecord({
+      name: 'Clear Pin Duka',
+      latitude: -1.29,
+      longitude: 36.82,
+      location_accuracy: 10,
+    });
+    form.latitude = null;
+    form.longitude = null;
+    form.location_accuracy = null;
+    const payload = customerSavePayload(form);
+    expect(payload.latitude).toBeNull();
+    expect(payload.longitude).toBeNull();
+    expect(payload.location_accuracy).toBeNull();
   });
 
   it('requires a duka name', () => {

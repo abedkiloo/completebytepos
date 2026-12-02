@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { invoicesAPI, paymentsAPI, customersAPI, salesAPI, productsAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
 import { toast } from '../../utils/toast';
@@ -24,14 +25,26 @@ import {
   invoiceTrackingAllowed,
   paymentTrackingAllowed,
 } from '../../utils/invoicingAccess';
+import { invoicesSearchFromParams } from '../../utils/invoicesSearch';
 
 const Invoices = () => {
+  const [searchParams] = useSearchParams();
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => invoicesSearchFromParams(searchParams));
+  const [debouncedSearch, setDebouncedSearch] = useState(() => invoicesSearchFromParams(searchParams));
   const [statusFilter, setStatusFilter] = useState('all');
   const { ordering, setOrdering } = useListOrdering();
+
+  useEffect(() => {
+    const fromUrl = invoicesSearchFromParams(searchParams);
+    if (fromUrl && fromUrl !== searchQuery) {
+      setSearchQuery(fromUrl);
+      setDebouncedSearch(fromUrl);
+    }
+    // Only re-seed when the URL search string changes (customer KPI deep-link).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: URL drives seed, not local typing
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 450);

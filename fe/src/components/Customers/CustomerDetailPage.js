@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -248,6 +248,7 @@ export default function CustomerDetailPage() {
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [showCommitConfirm, setShowCommitConfirm] = useState(false);
+  const activitySectionRef = useRef(null);
 
   const { permissions } = getStoredAuth();
   const { settings: customerModuleSettings } = useModuleSettings('customers');
@@ -302,6 +303,31 @@ export default function CustomerDetailPage() {
       else p.set('tab', next);
       return p;
     });
+  };
+
+  /**
+   * Switch Orders / Debt & payments and scroll the activity tables into view.
+   *
+   * @param {'orders'|'ledger'} next Tab id. Only these two values are valid.
+   * @returns {void}
+   */
+  const goToActivityTab = (next) => {
+    setTab(next);
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        activitySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
+
+  /**
+   * Open the invoices list filtered to this customer's name / code.
+   *
+   * @returns {void}
+   */
+  const openCustomerInvoices = () => {
+    const q = (customer?.name || customer?.customer_code || '').trim();
+    navigate(q ? `/invoices?search=${encodeURIComponent(q)}` : '/invoices');
   };
 
   const customer = payload?.customer;
@@ -549,29 +575,44 @@ export default function CustomerDetailPage() {
         ) : null}
       </div>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        data-testid="customer-standing-cards"
+        aria-label="Customer standing summary"
+      >
         <SummaryCard
           label="Wallet debt"
           value={formatCurrency(standing?.wallet_debt || 0)}
           icon={TrendingDown}
           tone={walletDebt > 0 ? 'warning' : 'default'}
+          onClick={() => goToActivityTab('ledger')}
+          pressed={tab === 'ledger'}
+          testId="customer-card-wallet-debt"
         />
         <SummaryCard
           label="Invoice outstanding"
           value={formatCurrency(standing?.total_outstanding || 0)}
           icon={Receipt}
+          onClick={openCustomerInvoices}
+          testId="customer-card-invoice-outstanding"
         />
         <SummaryCard
           label="Lifetime sales"
           value={formatCurrency(standing?.lifetime_sales_total || 0)}
           icon={Wallet}
           subtext={`${standing?.lifetime_orders || 0} orders`}
+          onClick={() => goToActivityTab('orders')}
+          pressed={tab === 'orders'}
+          testId="customer-card-lifetime-sales"
         />
         <SummaryCard
           label="Debt collected"
           value={formatCurrency(standing?.total_debt_collected || 0)}
           icon={Users}
           subtext={`Incurred ${formatCurrency(standing?.total_debt_incurred || 0)}`}
+          onClick={() => goToActivityTab('ledger')}
+          pressed={tab === 'ledger'}
+          testId="customer-card-debt-collected"
         />
       </section>
 
@@ -583,7 +624,11 @@ export default function CustomerDetailPage() {
         />
       )}
 
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <section
+        ref={activitySectionRef}
+        className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]"
+        data-testid="customer-activity-section"
+      >
         <div className="space-y-4">
           <div className="flex gap-1 border-b border-border">
             {TABS.map((t) => (

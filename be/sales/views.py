@@ -1572,7 +1572,6 @@ class CustomerViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         return CustomerSerializer
 
     def perform_create(self, serializer):
-        from agents.models import CustomerSite
         from messaging.customer_notify import notify_customer_welcome
         from utils.audit_helpers import audited_perform_create
 
@@ -1585,27 +1584,10 @@ class CustomerViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             customer.save(update_fields=update_fields)
 
         # Keep delivery / field sales in sync with the registration map pin.
-        # Never let site failures escape this block: a DB error caught by the
-        # outer ``create()`` handler used to leave the atomic transaction dirty
-        # and Django then returned HTML 500 — the app showed only the generic
-        # "Could not save this duka" message.
-        if customer.latitude is not None and customer.longitude is not None:
-            try:
-                CustomerSite.objects.create(
-                    customer=customer,
-                    label=customer.name or 'Duka',
-                    latitude=customer.latitude,
-                    longitude=customer.longitude,
-                    accuracy=customer.location_accuracy,
-                    is_default=True,
-                    status=CustomerSite.STATUS_FINALIZED,
-                    created_by=customer.created_by,
-                )
-            except Exception:
-                logger.exception(
-                    'Default CustomerSite was not created for customer %s',
-                    customer.pk,
-                )
+        # Site failures are swallowed inside sync so create still returns 201.
+        from sales.customer_site_sync import sync_default_customer_site
+
+        sync_default_customer_site(customer, user=customer.created_by)
 
         notify_customer_welcome(customer, user=self.request.user)
 
@@ -1642,8 +1624,14 @@ class CustomerViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     
     @transaction.atomic
     def update(self, request, *args, **kwargs):
-        """Update a customer with proper error handling"""
+        """
+        Update a customer, including GPS pin snaps from edit forms.
+
+        When latitude/longitude are sent, the default ``CustomerSite`` is
+        created or moved so field deliveries follow the edited pin.
+        """
         from sales.customer_module_settings import customers_enable_edit
+        from sales.customer_site_sync import sync_default_customer_site
 
         if not customers_enable_edit():
             return self._feature_disabled_response('Editing customers')
@@ -1652,7 +1640,11 @@ class CustomerViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             instance = self.get_object()
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
-            serializer.save()
+            customer = serializer.save()
+            sync_default_customer_site(
+                customer,
+                user=request.user if getattr(request, 'user', None) else None,
+            )
             return Response(serializer.data)
         except serializers.ValidationError:
             # Re-raise validation errors so DRF can handle them properly

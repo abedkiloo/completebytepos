@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 
 import TypicalGoodsFields from './TypicalGoodsFields';
 import KenyaLocationFields from './KenyaLocationFields';
+import CustomerLocationPingFields from './CustomerLocationPingFields';
 import FormBanner from '../form/FormBanner';
 import {
   Dialog,
@@ -116,6 +117,15 @@ export default function CustomerFormDialog({
                   />
                 </Field>
               )}
+
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Location ping <span className="font-normal normal-case">(optional)</span>
+              </p>
+              <CustomerLocationPingFields
+                formData={formData}
+                onChange={onChange}
+                disabled={saving}
+              />
 
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Other details <span className="font-normal normal-case">(optional)</span>
