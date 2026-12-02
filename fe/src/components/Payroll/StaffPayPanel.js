@@ -420,6 +420,18 @@ export default function StaffPayPanel({
                   payPreview?.effective_basic ?? employee.salary ?? 0
                 )}
               </div>
+              {payPreview?.basic_source ? (
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  {payPreview.basic_source === 'role_package' ||
+                  payPreview.basic_source === 'role_package.default_basic'
+                    ? 'From role package'
+                    : payPreview.basic_source === 'assignment'
+                      ? 'Personal Staff pay amount'
+                      : payPreview.basic_source === 'employee.salary'
+                        ? 'From record salary (no package basic)'
+                        : null}
+                </div>
+              ) : null}
             </div>
             <div className="rounded-md border bg-muted/20 px-3 py-2">
               <div className="text-xs uppercase text-muted-foreground">
@@ -443,6 +455,9 @@ export default function StaffPayPanel({
             <div>
               <span className="text-muted-foreground">Record salary </span>
               <strong>{formatCurrency(employee.salary || 0)}</strong>
+              <span className="ml-1 text-xs text-muted-foreground">
+                (fallback if package has no basic)
+              </span>
             </div>
             <div>
               <span className="text-muted-foreground">Role </span>

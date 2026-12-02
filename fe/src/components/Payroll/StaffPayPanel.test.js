@@ -100,11 +100,13 @@ describe('StaffPayPanel', () => {
         results: [
           {
             id: 7,
-            effective_basic: '20000.00',
-            estimated_gross: '22500.00',
-            estimated_net: '22500.00',
+            effective_basic: '15000.00',
+            basic_source: 'role_package',
+            estimated_gross: '17500.00',
+            estimated_net: '17500.00',
             role_name: 'Sales Personnel',
             package_name: 'Sales package',
+            record_salary: '25000.00',
           },
         ],
       },
@@ -152,6 +154,16 @@ describe('StaffPayPanel', () => {
         }),
       ),
     );
+  });
+
+  it('corrected: current basic follows package not record salary', async () => {
+    await openEmployeePay();
+    expect(screen.getByText(/From role package/i)).toBeInTheDocument();
+    expect(screen.getByText(/fallback if package has no basic/i)).toBeInTheDocument();
+    const basicLabel = screen.getByText(/Current basic/i);
+    const basicCard = basicLabel.parentElement;
+    expect(basicCard).toHaveTextContent(/15,000/);
+    expect(basicCard).toHaveTextContent(/From role package/i);
   });
 
   it('corrected: restore package amount deletes the personal override', async () => {

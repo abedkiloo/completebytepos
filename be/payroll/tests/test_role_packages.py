@@ -63,8 +63,9 @@ class RolePayPackageTests(SuperAdminAPITestCase):
         run = create_run(year=2026, month=7, user=self.admin)
         run = calculate_run(run, user=self.admin)
         slip = run.payslips.get(employee=self.emp)
-        self.assertEqual(slip.basic_salary, Decimal('20000.00'))
-        self.assertEqual(slip.gross_pay, Decimal('22500.00'))
+        # Package default_basic 18000 beats record salary 20000.
+        self.assertEqual(slip.basic_salary, Decimal('18000.00'))
+        self.assertEqual(slip.gross_pay, Decimal('20500.00'))
         self.assertEqual(slip.calculation_meta.get('role'), ROLE_SALES)
 
     def test_employee_assignment_overrides_package(self):
@@ -77,7 +78,8 @@ class RolePayPackageTests(SuperAdminAPITestCase):
         run = create_run(year=2026, month=8, user=self.admin)
         run = calculate_run(run, user=self.admin)
         slip = run.payslips.get(employee=self.emp)
-        self.assertEqual(slip.gross_pay, Decimal('24000.00'))
+        # Basic 18000 + personal transport 4000.
+        self.assertEqual(slip.gross_pay, Decimal('22000.00'))
 
     def test_employee_can_remove_one_package_amount(self):
         """Amount 0 on a personal assignment drops that package line for one person."""
@@ -90,8 +92,8 @@ class RolePayPackageTests(SuperAdminAPITestCase):
         run = create_run(year=2026, month=9, user=self.admin)
         run = calculate_run(run, user=self.admin)
         slip = run.payslips.get(employee=self.emp)
-        # Basic 20000 only — transport 2500 removed for this employee.
-        self.assertEqual(slip.gross_pay, Decimal('20000.00'))
+        # Package basic 18000 only — transport 2500 removed for this employee.
+        self.assertEqual(slip.gross_pay, Decimal('18000.00'))
         transport_lines = [
             line
             for line in slip.lines.all()
@@ -99,6 +101,34 @@ class RolePayPackageTests(SuperAdminAPITestCase):
         ]
         self.assertTrue(transport_lines)
         self.assertEqual(transport_lines[0].amount, Decimal('0.00'))
+
+    def test_corrected_package_basic_line_beats_record_salary(self):
+        """Corrected: package BASIC 15000 is Current basic, not record salary 25000."""
+        from payroll.services import estimate_current_pay
+
+        basic = PayComponent.objects.get(code='BASIC')
+        self.emp.salary = Decimal('25000.00')
+        self.emp.save(update_fields=['salary'])
+        RolePayPackageLine.objects.create(
+            package=self.package,
+            component=basic,
+            amount=Decimal('15000.00'),
+            is_active=True,
+        )
+        pay = estimate_current_pay(self.emp)
+        self.assertEqual(pay['effective_basic'], '15000.00')
+        self.assertEqual(pay['basic_source'], 'role_package')
+        # 15000 basic + 2500 transport
+        self.assertEqual(pay['estimated_gross'], '17500.00')
+
+        overview = self.client.get(
+            f'/api/payroll/packages/staff-overview/?employee={self.emp.id}'
+        )
+        self.assertEqual(overview.status_code, 200, overview.data)
+        row = overview.data['results'][0]
+        self.assertEqual(row['effective_basic'], '15000.00')
+        self.assertEqual(row['record_salary'], '25000.00')
+        self.assertEqual(row['estimated_gross'], '17500.00')
 
     def test_api_create_package(self):
         RolePayPackage.objects.filter(role=self.sales_role).delete()
@@ -157,5 +187,7 @@ class RolePayPackageTests(SuperAdminAPITestCase):
         self.assertEqual(row['role_name'], ROLE_SALES)
         self.assertTrue(row['inherits_package'])
         self.assertEqual(row['package_id'], self.package.id)
-        # Package transport 2500 + basic from employee.salary 20000
-        self.assertEqual(Decimal(row['estimated_gross']), Decimal('22500.00'))
+        # Package transport 2500 + package default_basic 18000 (beats record salary)
+        self.assertEqual(Decimal(row['estimated_gross']), Decimal('20500.00'))
+        self.assertEqual(row['effective_basic'], '18000.00')
+        self.assertEqual(row['basic_source'], 'role_package.default_basic')

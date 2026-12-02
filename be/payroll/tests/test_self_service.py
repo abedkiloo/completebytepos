@@ -76,8 +76,9 @@ class EmployeeMyPaySelfServiceTests(SuperAdminAPITestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertTrue(res.data['linked'])
         self.assertEqual(res.data['employee']['employee_id'], 'PAY-1')
-        self.assertEqual(res.data['effective_basic'], '20000.00')
-        self.assertEqual(res.data['estimated_gross'], '22500.00')
+        self.assertEqual(res.data['effective_basic'], '18000.00')
+        self.assertEqual(res.data['estimated_gross'], '20500.00')
+        self.assertEqual(res.data['basic_source'], 'role_package.default_basic')
         self.assertEqual(res.data['package_name'], 'Sales package')
         self.assertTrue(res.data['inherits_package'])
         codes = {row['code'] for row in res.data['earnings']}

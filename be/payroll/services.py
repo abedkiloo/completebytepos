@@ -432,18 +432,28 @@ def _merged_pay_lines(emp, *, period_end, settings, components) -> tuple[list, d
 
 def _resolve_basic(emp, *, assignments, package) -> tuple:
     """
-    Basic precedence:
-    1) employee BASIC assignment
-    2) employee.salary
-    3) role package BASIC line
-    4) role package.default_basic
-    5) 0
+    Resolve monthly basic for staff-pay preview and run calculate.
+
+    Precedence (highest first):
+    1) Personal BASIC assignment (Staff pay override for this person)
+    2) Role package BASIC line
+    3) Role package ``default_basic``
+    4) Employee record salary (HR fallback when the package has no basic)
+    5) ``0``
+
+    Args:
+        emp: ``employees.Employee`` (may have ``salary``).
+        assignments: Active ``EmployeePayAssignment`` rows for the period date.
+        package: ``RolePayPackage`` or None.
+
+    Returns:
+        ``(amount, source)`` where ``amount`` is a non-negative Decimal money
+        value and ``source`` is one of ``assignment``, ``role_package``,
+        ``role_package.default_basic``, ``employee.salary``, or ``none``.
     """
     for assignment in assignments:
         if assignment.component.code == 'BASIC' and assignment.amount is not None:
             return money(assignment.amount), 'assignment'
-    if emp.salary is not None:
-        return money(emp.salary), 'employee.salary'
     if package:
         for line in package.lines.all():
             if (
@@ -454,6 +464,8 @@ def _resolve_basic(emp, *, assignments, package) -> tuple:
                 return money(line.amount), 'role_package'
         if package.default_basic is not None:
             return money(package.default_basic), 'role_package.default_basic'
+    if emp.salary is not None:
+        return money(emp.salary), 'employee.salary'
     return ZERO, 'none'
 
 
@@ -485,7 +497,8 @@ def _calculate_employee(emp, *, run, settings, components) -> dict | None:
 
     - Package comes from the linked user's job role.
     - Employee assignments win for the same component.
-    - ``Employee.salary`` / BASIC assignment / package default set basic.
+    - Basic comes from personal BASIC, then package BASIC / default_basic,
+      then ``Employee.salary``.
     - Mid-join hire dates prorate basic (month ≥ 4 weeks / 28 days) when enabled.
     """
     hire_date = getattr(emp, 'hire_date', None)
