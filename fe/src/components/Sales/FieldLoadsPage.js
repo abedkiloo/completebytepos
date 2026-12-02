@@ -17,7 +17,7 @@ import {
 } from '../../utils/fieldLoad';
 import {
   getVariantRowLabel,
-  shouldOpenVariantPicker,
+  shouldOpenFieldLoadVariantPicker,
 } from '../../utils/variantSelector';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { Button } from '../ui/button';
@@ -349,7 +349,7 @@ function IssueForm({ onCreated, onBack }) {
   const addPicked = () => {
     if (!picked) return;
     const asked = Math.max(1, Math.floor(Number(takeQty) || 1));
-    if (shouldOpenVariantPicker(picked)) {
+    if (shouldOpenFieldLoadVariantPicker(picked)) {
       setPendingVariantQty(asked);
       setVariantPickerProduct(picked);
       return;
@@ -474,7 +474,9 @@ function IssueForm({ onCreated, onBack }) {
                 >
                   <span className="block font-medium">{product.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {product.sku ? `SKU: ${product.sku} · ` : ''}Available: {product.stock_quantity ?? 0}
+                    {product.has_variants
+                      ? 'Has sizes/colours — choose a variant when adding'
+                      : `${product.sku ? `SKU: ${product.sku} · ` : ''}Available: ${product.stock_quantity ?? 0}`}
                   </span>
                 </button>
               </li>
@@ -487,7 +489,9 @@ function IssueForm({ onCreated, onBack }) {
               <div>
                 <p className="text-base font-semibold">{picked.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {picked.sku ? `SKU: ${picked.sku} · ` : ''}Available: {picked.stock_quantity ?? 0} pieces
+                  {picked.has_variants
+                    ? 'Has sizes/colours — Add to load opens the variant picker'
+                    : `${picked.sku ? `SKU: ${picked.sku} · ` : ''}Available: ${picked.stock_quantity ?? 0} pieces`}
                 </p>
               </div>
               {pickedStock > 0 && (
@@ -705,7 +709,7 @@ function ReviseSentLoad({ load, onChange, onBack }) {
   const addPicked = () => {
     if (!picked) return;
     const asked = Math.max(1, Math.floor(Number(takeQty) || 1));
-    if (shouldOpenVariantPicker(picked)) {
+    if (shouldOpenFieldLoadVariantPicker(picked)) {
       setPendingVariantQty(asked);
       setVariantPickerProduct(picked);
       return;
@@ -806,7 +810,12 @@ function ReviseSentLoad({ load, onChange, onBack }) {
                       setTakeQty('1');
                     }}
                   >
-                    {product.name}
+                    <span className="block font-medium">{product.name}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {product.has_variants
+                        ? 'Has sizes/colours — choose a variant when adding'
+                        : 'Tap to select'}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -815,6 +824,11 @@ function ReviseSentLoad({ load, onChange, onBack }) {
           {picked && (
             <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="font-medium">{picked.name}</p>
+              {picked.has_variants ? (
+                <p className="text-xs text-muted-foreground">
+                  Has sizes/colours — Add to load opens the variant picker
+                </p>
+              ) : null}
               <label className="block text-sm">
                 <span className="mb-1 block text-muted-foreground">How many to take</span>
                 <Input

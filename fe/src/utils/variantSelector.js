@@ -156,6 +156,19 @@ export function shouldOpenVariantPicker(product) {
 }
 
 /**
+ * Field loads must pick a variant whenever the product has sizes/colours.
+ *
+ * The field-load API rejects parent-only lines when variant rows exist, so
+ * this does **not** wait on the product_variants feature flag (unlike POS).
+ *
+ * @param {object|null|undefined} product Catalogue product row.
+ * @returns {boolean} True when the variant picker must open before add.
+ */
+export function shouldOpenFieldLoadVariantPicker(product) {
+  return Boolean(product?.has_variants);
+}
+
+/**
  * Resolve the variant row for the current size/color picks.
  */
 export function findVariantForSelection(

@@ -10,6 +10,7 @@ import {
   getPickerSizes,
   getPickerColors,
   shouldOpenVariantPicker,
+  shouldOpenFieldLoadVariantPicker,
   hasHeterogeneousVariantAttributes,
 } from './variantSelector';
 
@@ -283,6 +284,22 @@ describe('variantSelector utils', () => {
       })
     );
     expect(shouldOpenVariantPicker({ has_variants: true })).toBe(false);
+    localStorage.clear();
+  });
+
+  it('corrected: field-load picker opens on has_variants even when feature flag is off', () => {
+    localStorage.setItem(
+      'enabled_modules',
+      JSON.stringify({
+        products: {
+          is_enabled: true,
+          features: { product_variants: { is_enabled: false } },
+        },
+      })
+    );
+    expect(shouldOpenFieldLoadVariantPicker({ has_variants: true })).toBe(true);
+    expect(shouldOpenFieldLoadVariantPicker({ has_variants: false })).toBe(false);
+    expect(shouldOpenFieldLoadVariantPicker(null)).toBe(false);
     localStorage.clear();
   });
 

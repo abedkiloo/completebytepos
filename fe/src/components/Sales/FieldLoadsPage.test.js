@@ -476,6 +476,97 @@ describe('FieldLoadsPage', () => {
     }));
   });
 
+  test('corrected: revise keeps variant_id on an existing variant line', async () => {
+    fieldLoadsAPI.list.mockResolvedValue({
+      data: {
+        can_issue: true,
+        can_approve: false,
+        results: [{
+          id: 7,
+          status: 'issue_rejected',
+          display_status: 'issue_rejected',
+          can_revise_issue: true,
+          review_note: 'Wrong size',
+          reference: 'FL-2026-00007',
+          agent_name: 'Asha',
+          lines: [{
+            id: 1,
+            product_id: 22,
+            variant_id: 55,
+            product_name: 'Field Shirt · L / Gold',
+            quantity_taken: 2,
+            quantity_sold: 0,
+            available: 2,
+            unit_price: '50.00',
+          }],
+          money: { expected: '0.00', collected: '0.00' },
+          sales: [],
+        }],
+      },
+    });
+    fieldLoadsAPI.reviseIssue.mockResolvedValue({
+      data: { id: 7, status: 'awaiting_issue', can_revise_issue: false },
+    });
+    render(<FieldLoadsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(screen.getByText('Field Shirt · L / Gold')).toBeInTheDocument();
+    const qty = screen.getByLabelText('Quantity of Field Shirt · L / Gold');
+    await userEvent.clear(qty);
+    await userEvent.type(qty, '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Send again for approval' }));
+    await waitFor(() => expect(fieldLoadsAPI.reviseIssue).toHaveBeenCalledWith(7, {
+      lines: [{ product_id: 22, quantity: 3, variant_id: 55 }],
+    }));
+  });
+
+  test('corrected: revise add opens variant picker and posts variant_id', async () => {
+    fieldLoadsAPI.list.mockResolvedValue({
+      data: {
+        can_issue: true,
+        can_approve: false,
+        results: [{
+          id: 8,
+          status: 'issue_rejected',
+          display_status: 'issue_rejected',
+          can_revise_issue: true,
+          review_note: 'Add a shirt',
+          reference: 'FL-2026-00008',
+          agent_name: 'Asha',
+          lines: [],
+          money: { expected: '0.00', collected: '0.00' },
+          sales: [],
+        }],
+      },
+    });
+    productsAPI.search.mockResolvedValue({
+      data: [{
+        id: 22,
+        name: 'Field Shirt',
+        sku: 'SHIRT',
+        stock_quantity: 0,
+        has_variants: true,
+      }],
+    });
+    fieldLoadsAPI.reviseIssue.mockResolvedValue({
+      data: { id: 8, status: 'awaiting_issue', can_revise_issue: false },
+    });
+    render(<FieldLoadsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    await userEvent.type(screen.getByLabelText('Find product'), 'shirt');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Field Shirt.*sizes\/colours/i }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add to load' }));
+    expect(screen.getByRole('dialog', { name: /Choose variant for Field Shirt/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pick L / Gold' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send again for approval' }));
+    await waitFor(() => expect(fieldLoadsAPI.reviseIssue).toHaveBeenCalledWith(8, {
+      lines: [{ product_id: 22, quantity: 1, variant_id: 55 }],
+    }));
+  });
+
   test('corrected: selling a variant load line posts that variant_id', async () => {
     const variantLoad = {
       id: 11,
