@@ -635,7 +635,10 @@ def submit_run(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
     if run.status != PayrollRun.STATUS_CALCULATED:
         raise PayrollError('Only calculated runs can be submitted for approval')
     if run.employee_count < 1:
-        raise PayrollError('Cannot submit an empty payroll run')
+        raise PayrollError(
+            'Cannot submit an empty payroll run. Add active employees, '
+            'set Staff pay or a role package, then Calculate again.'
+        )
     run.status = PayrollRun.STATUS_PENDING_APPROVAL
     run.submitted_at = timezone.now()
     run.submitted_by = user
@@ -652,9 +655,32 @@ def submit_run(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
     return run
 
 
+def _user_may_self_approve_payroll(user) -> bool:
+    """
+    Admin / Super Admin may lock a run they submitted (same as financial override).
+
+    Args:
+        user: Authenticated user or None.
+
+    Returns:
+        True when the user is Django superuser or profile role is ``admin`` /
+        ``super_admin``. Managers and Payroll Admin stay maker≠checker.
+    """
+    if user is None:
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    profile = getattr(user, 'profile', None)
+    if profile is None:
+        return False
+    if getattr(profile, 'is_super_admin', False):
+        return True
+    return getattr(profile, 'role', None) in ('admin', 'super_admin')
+
+
 def approve_and_lock(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
     """
-    Lock a pending payroll run (maker ≠ checker unless super admin).
+    Lock a pending payroll run (maker ≠ checker unless Admin/Super Admin).
 
     Args:
         run: Must be ``pending_approval``.
@@ -666,7 +692,7 @@ def approve_and_lock(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
 
     Raises:
         PayrollError: Wrong status, or same user submitted and approved
-            without super-admin override.
+            without Admin/Super Admin override.
     """
     if run.status != PayrollRun.STATUS_PENDING_APPROVAL:
         raise PayrollError('Only runs pending approval can be locked')
@@ -675,14 +701,10 @@ def approve_and_lock(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
         and run.submitted_by_id
         and run.submitted_by_id == getattr(user, 'id', None)
     ):
-        profile = getattr(user, 'profile', None)
-        is_super = bool(
-            getattr(user, 'is_superuser', False)
-            or (profile and getattr(profile, 'is_super_admin', False))
-        )
-        if not is_super:
+        if not _user_may_self_approve_payroll(user):
             raise PayrollError(
-                'The person who submitted this run cannot also approve it.',
+                'The person who submitted this run cannot also approve it. '
+                'Ask an Admin or Super Admin to Approve & lock.',
                 status=403,
             )
     run.status = PayrollRun.STATUS_LOCKED

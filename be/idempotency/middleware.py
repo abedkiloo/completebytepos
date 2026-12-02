@@ -59,6 +59,8 @@ class IdempotencyMiddleware(MiddlewareMixin):
         if not key:
             return None
 
+        # Scope user at process_request time — DRF JWT may authenticate later and
+        # rewrite request.user before process_response; lookup/store must match.
         user = request.user if getattr(request.user, 'is_authenticated', False) else None
         body = request.body or b''
         path = request.path
@@ -71,6 +73,7 @@ class IdempotencyMiddleware(MiddlewareMixin):
         if existing is None:
             request._idempotency_key = key  # noqa: SLF001
             request._idempotency_hash = _request_hash(body)  # noqa: SLF001
+            request._idempotency_user = user  # noqa: SLF001
             return None
 
         if existing.request_hash and existing.request_hash != _request_hash(body):
@@ -109,7 +112,7 @@ class IdempotencyMiddleware(MiddlewareMixin):
         if response.status_code == 401 or response.status_code >= 500:
             return response
 
-        user = request.user if getattr(request.user, 'is_authenticated', False) else None
+        user = getattr(request, '_idempotency_user', None)
         body = response.content.decode('utf-8', errors='replace') if response.content else ''
         IdempotencyRecord.objects.update_or_create(
             key=key,

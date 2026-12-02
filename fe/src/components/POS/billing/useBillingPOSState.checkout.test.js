@@ -121,7 +121,8 @@ describe('useBillingPOSState checkout — payment on account', () => {
         payment_method: 'on_account',
         amount_paid: 0,
         allow_partial_payment: true,
-      })
+      }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
     expect(toast.success).toHaveBeenCalledWith(
       'Sale completed. Full amount recorded as debt.'
@@ -161,7 +162,8 @@ describe('useBillingPOSState checkout — payment on account', () => {
       expect.objectContaining({
         amount_paid: 30,
         allow_partial_payment: true,
-      })
+      }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
     expect(toast.success).toHaveBeenCalledWith(
       'Sale completed. Balance recorded as debt.'

@@ -12,6 +12,7 @@ import { isProductVariantsEnabled, normalizeProductForSale } from '../../../util
 import { isProductOutOfStock } from '../../../utils/productStock';
 import { shouldOpenVariantPicker } from '../../../utils/variantSelector';
 import { formatApiError } from '../../../utils/apiErrors';
+import { newIdempotencyKey } from '../../../utils/idempotencyKey';
 import {
   WALK_IN_CUSTOMER,
   mergeCustomersWithWalkIn,

@@ -277,6 +277,8 @@ ROLE_SCREEN_MATRIX = {
         'Reports (sales, stock, P&L)',
         'Expenses / Income (no user admin)',
         'Target delivery (own progress + team board)',
+        'Payroll runs (create / calculate / submit — Super Admin locks)',
+        'Employees (staff records for payroll)',
     ],
     ROLE_SALES: [
         'Dashboard (your sales today/week/month + quick POS)',
@@ -385,8 +387,12 @@ def _manager_queryset():
         module='appraisals',
         action__in=['view', 'view_all'],
     ) | Permission.objects.filter(
+        # Manager runs payroll ops; Super Admin alone locks (approve).
         module='payroll',
-        action='view_own',
+        action__in=['view', 'create', 'update', 'manage', 'export'],
+    ) | Permission.objects.filter(
+        module='employees',
+        action__in=['view', 'create', 'update'],
     )
 
 
@@ -705,6 +711,44 @@ def grant_payroll_view_own_to_all_roles():
     return granted
 
 
+def grant_payroll_ops_to_manager():
+    """
+    Let Manager create/calculate/submit payroll and maintain staff records.
+
+    Additive for existing Manager roles (``sync_default_roles`` only ``set``s
+    permissions on first create). Does **not** grant ``payroll.approve`` —
+    locking stays with Super Admin (maker ≠ checker).
+
+    Returns:
+        int: How many permission rows were newly attached (0 when already
+        present). Upper bound is the number of payroll/employees actions
+        granted (at most 8).
+    """
+    manager = Role.objects.filter(name=ROLE_MANAGER, is_active=True).first()
+    if manager is None:
+        return 0
+    payroll_perms = list(
+        Permission.objects.filter(
+            module='payroll',
+            action__in=['view', 'create', 'update', 'manage', 'export'],
+        )
+    )
+    emp_perms = list(
+        Permission.objects.filter(
+            module='employees',
+            action__in=['view', 'create', 'update'],
+        )
+    )
+    before = manager.permissions.filter(
+        pk__in=[p.pk for p in payroll_perms + emp_perms]
+    ).count()
+    manager.permissions.add(*(payroll_perms + emp_perms))
+    after = manager.permissions.filter(
+        pk__in=[p.pk for p in payroll_perms + emp_perms]
+    ).count()
+    return max(0, after - before)
+
+
 def _rename_role(old: str, new: str) -> None:
     Role.objects.filter(name=old).exclude(name=new).update(name=new)
 
@@ -875,6 +919,7 @@ def sync_default_roles(created_by=None):
     grant_daily_notes_to_sales_roles()
     grant_appraisals_to_sales_roles()
     grant_payroll_view_own_to_all_roles()
+    grant_payroll_ops_to_manager()
     grant_call_book_to_all_roles()
     grant_field_load_to_roles()
     grant_leave_to_roles()

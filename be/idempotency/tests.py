@@ -124,3 +124,23 @@ class IdempotencyMiddlewareTests(TestCase):
         response = mw.process_response(request, HttpResponse('boom', status=500))
         self.assertEqual(response.status_code, 500)
         self.assertEqual(IdempotencyRecord.objects.count(), 0)
+
+    def test_process_response_keeps_process_request_user_scope(self):
+        """DRF may set request.user after process_request — store must stay stable."""
+        from django.contrib.auth.models import AnonymousUser
+
+        factory = RequestFactory()
+        request = factory.post(
+            '/api/x/',
+            data=b'{}',
+            content_type='application/json',
+            HTTP_IDEMPOTENCY_KEY='scope-1',
+        )
+        request.user = AnonymousUser()
+        mw = IdempotencyMiddleware(lambda req: HttpResponse('{"ok":1}', status=201))
+        self.assertIsNone(mw.process_request(request))
+        request.user = self.user  # simulate JWT auth during the view
+        response = mw.process_response(request, HttpResponse('{"ok":1}', status=201))
+        self.assertEqual(response.status_code, 201)
+        rec = IdempotencyRecord.objects.get(key=request._idempotency_key)
+        self.assertIsNone(rec.user_id)

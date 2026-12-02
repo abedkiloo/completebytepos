@@ -12,6 +12,7 @@ import {
 } from '../utils/authSession';
 import { markSessionActivity } from '../utils/sessionIdle';
 import { toast } from '../utils/toast';
+import { withIdempotency } from '../utils/idempotencyKey';
 
 const API_BASE_URL = resolveApiBaseUrl();
 
@@ -438,7 +439,15 @@ export const salesAPI = {
   historySummary: (params) => api.get('/sales/history-summary/', { params }),
   get: (id) => api.get(`/sales/${id}/`),
   openForCorrection: (id) => api.post(`/sales/${id}/open-for-correction/`),
-  create: (data) => api.post('/sales/', data),
+  /**
+   * Create a POS sale. Sends Idempotency-Key so timeout retries do not duplicate.
+   * @param {object|FormData} data Sale payload.
+   * @param {{ idempotencyKey?: string }} [opts] Reuse key on retry of the same body.
+   */
+  create: (data, opts = {}) => {
+    const { headers } = withIdempotency(opts.idempotencyKey);
+    return api.post('/sales/', data, { headers });
+  },
   receipt: (id) => api.get(`/sales/${id}/receipt/`),
   complete: (id, data) => api.post(`/sales/${id}/complete/`, data || {}),
   rejectComplete: (id, data) => api.post(`/sales/${id}/reject-complete/`, data),
@@ -446,8 +455,25 @@ export const salesAPI = {
   discardReturned: (id, data) => api.post(`/sales/${id}/discard-returned/`, data),
   /** Register draft invoice (holding) — synced as items are added */
   activeHolding: () => api.get('/sales/active-holding/'),
-  saveHolding: (data) => api.post('/sales/holding/', data),
-  checkout: (id, data) => api.post(`/sales/${id}/checkout/`, data),
+  /**
+   * Upsert a holding draft. Idempotent when the same key is retried.
+   * @param {object} data Holding payload.
+   * @param {{ idempotencyKey?: string }} [opts]
+   */
+  saveHolding: (data, opts = {}) => {
+    const { headers } = withIdempotency(opts.idempotencyKey);
+    return api.post('/sales/holding/', data, { headers });
+  },
+  /**
+   * Checkout a holding. Reuse idempotencyKey across timeout retries.
+   * @param {number|string} id Holding sale id.
+   * @param {object|FormData} data Checkout tender payload.
+   * @param {{ idempotencyKey?: string }} [opts]
+   */
+  checkout: (id, data, opts = {}) => {
+    const { headers } = withIdempotency(opts.idempotencyKey);
+    return api.post(`/sales/${id}/checkout/`, data, { headers });
+  },
   cancelHolding: (id) => api.post(`/sales/${id}/cancel-holding/`),
   refund: (id, data) => api.post(`/sales/${id}/refund/`, data),
   rollback: (id, data) => api.post(`/sales/${id}/rollback/`, data),
@@ -521,7 +547,15 @@ export const customersAPI = {
   /** Lifetime profile: standing, orders, debt/payment trail. */
   detail: (id, params) => api.get(`/sales/customers/${id}/detail/`, { params }),
   kenyaLocations: () => api.get('/sales/customers/kenya-locations/'),
-  create: (data) => api.post('/sales/customers/', data),
+  /**
+   * Create a customer. Idempotency-Key prevents duplicate rows on timeout retry.
+   * @param {object} data Customer payload.
+   * @param {{ idempotencyKey?: string }} [opts]
+   */
+  create: (data, opts = {}) => {
+    const { headers } = withIdempotency(opts.idempotencyKey);
+    return api.post('/sales/customers/', data, { headers });
+  },
   update: (id, data) => api.put(`/sales/customers/${id}/`, data),
   delete: (id) => api.delete(`/sales/customers/${id}/`),
   walletTransactions: (id, params) =>

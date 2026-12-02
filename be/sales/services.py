@@ -159,6 +159,9 @@ class SaleService(BaseService):
         # Permanently removed sales stay out of every list/history tab.
         if status != 'discarded':
             queryset = queryset.exclude(status='discarded')
+        # Abandoned drafts (cancel-holding) are not sales history unless asked.
+        if status != 'cancelled':
+            queryset = queryset.exclude(status='cancelled')
 
         if status == 'pending_approval':
             if date_from:
@@ -1730,15 +1733,38 @@ class SaleService(BaseService):
 
     @transaction.atomic
     def cancel_holding_sale(self, holding: Sale) -> Sale:
+        """
+        Abandon a register draft so it is not a live or paid sale.
+
+        Args:
+            holding: Sale with ``status='holding'``.
+
+        Returns:
+            Sale refreshed as ``cancelled`` with till tender cleared.
+
+        Raises:
+            ValidationError: When the sale is not a holding draft.
+
+        Side effects:
+            Clears amount paid / change / payment reference, detaches any
+            settlement allocations, sets ``cancelled``, closes return notes.
+        """
         if holding.status != 'holding':
             raise ValidationError('Only holding invoices can be cancelled.')
+        from sales.sale_completion_approval import (
+            clear_sale_tender_fields,
+            detach_sale_debt_settlement_allocations,
+        )
+
+        detach_sale_debt_settlement_allocations(holding)
+        clear_sale_tender_fields(holding)
+        holding.refresh_from_db()
         holding.status = 'cancelled'
         holding.save(update_fields=['status', 'updated_at'])
         from daily_notes.approval_notice import complete_sale_return_notes
 
         complete_sale_return_notes(record_id=holding.pk)
         return holding
-
     @transaction.atomic
     def discard_returned_sale(
         self,

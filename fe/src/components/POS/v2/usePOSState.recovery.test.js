@@ -28,6 +28,7 @@ jest.mock('../../../services/api', () => ({
     create: jest.fn(),
     get: jest.fn(),
     openForCorrection: jest.fn(),
+    cancelHolding: jest.fn().mockResolvedValue({ data: {} }),
   },
   authAPI: {
     me: jest.fn().mockResolvedValue({
@@ -265,5 +266,52 @@ describe('usePOSState local cart recovery', () => {
     });
     expect(result.current.cart[0].name).toBe('Sugar');
     expect(result.current.cart[0].quantity).toBe(3);
+  });
+
+  it('start new sale cancels ordinary server holding so no voided draft remains', async () => {
+    salesAPI.activeHolding.mockResolvedValueOnce({
+      data: {
+        holding: {
+          id: 42,
+          sale_number: 'HOLD-42',
+          subtotal: '100.00',
+          tax_amount: '0',
+          discount_amount: '0',
+          total: '100.00',
+          amount_paid: '0',
+          payment_method: 'cash',
+          customer: null,
+          items: [
+            {
+              product_id: 5,
+              product: {
+                id: 5,
+                name: 'Milk',
+                price: 100,
+                stock_quantity: 20,
+                track_stock: true,
+              },
+              product_name: 'Milk',
+              quantity: 1,
+              unit_price: '100.00',
+            },
+          ],
+        },
+      },
+    });
+
+    const { result } = renderHook(() => usePOSState());
+
+    await waitFor(() => {
+      expect(result.current.cartRecovery).toBeTruthy();
+    });
+
+    await act(async () => {
+      await result.current.startNewSaleFromRecovery();
+    });
+
+    expect(salesAPI.cancelHolding).toHaveBeenCalledWith(42);
+    expect(result.current.cart).toHaveLength(0);
+    expect(result.current.cartRecovery).toBeNull();
   });
 });

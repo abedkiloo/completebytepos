@@ -55,15 +55,41 @@ function payrollAccess() {
   const isSuper =
     Boolean(user?.is_superuser) ||
     profile?.role === 'super_admin' ||
+    profile?.role === 'admin' ||
     profile?.is_super_admin ||
     profile?.custom_role?.name === 'Super Admin';
+  // API create needs payroll.create; calculate/submit need update; settings need manage.
+  // Treat any of those as "can run payroll" so the New run UI matches the backend.
   const canAdmin =
     isSuper ||
     hasPermission(permissions, 'payroll', 'view') ||
+    hasPermission(permissions, 'payroll', 'create') ||
+    hasPermission(permissions, 'payroll', 'update') ||
     hasPermission(permissions, 'payroll', 'manage');
   const canOwn =
     isSuper || canAdmin || hasPermission(permissions, 'payroll', 'view_own');
   return { canAdmin, canOwn };
+}
+
+/**
+ * Prefer API ``detail`` / ``error``, else first field error, else fallback.
+ *
+ * @param {unknown} err Axios-style error.
+ * @param {string} fallback Message when the body is empty.
+ * @returns {string} Human-readable toast text (1–500 chars typical).
+ */
+function payrollErr(err, fallback) {
+  const data = err?.response?.data;
+  if (!data) return fallback;
+  if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+  if (typeof data.error === 'string' && data.error.trim()) return data.error;
+  if (data.non_field_errors?.length) return String(data.non_field_errors[0]);
+  for (const key of Object.keys(data)) {
+    const val = data[key];
+    if (Array.isArray(val) && val.length) return String(val[0]);
+    if (typeof val === 'string' && val.trim()) return val;
+  }
+  return fallback;
 }
 
 const STATUS_TONE = {
@@ -215,16 +241,23 @@ export default function PayrollPage() {
         cancel: payrollAPI.cancelRun,
       }[action];
       const res = await fn(runId);
-      toast.success(`${label} succeeded`);
+      if (action === 'calculate' && Number(res.data?.employee_count || 0) < 1) {
+        toast.error(
+          'No payslips for this period. Add active employees, set a role package or Staff pay, then calculate again.'
+        );
+        setTab('staff');
+      } else {
+        toast.success(`${label} succeeded`);
+      }
       await loadRuns();
       if (canOwn) {
         await loadMine().catch(() => {});
       }
-      if (selectedRun?.id === runId) {
+      if (selectedRun?.id === runId || action === 'calculate') {
         await openRun(res.data);
       }
     } catch (err) {
-      toast.error(err?.response?.data?.detail || `${label} failed`);
+      toast.error(payrollErr(err, `${label} failed`));
     } finally {
       setBusyId(null);
     }
@@ -239,7 +272,7 @@ export default function PayrollPage() {
       await openRun(res.data);
       setTab('runs');
     } catch (err) {
-      toast.error(err?.response?.data?.detail || 'Could not create run');
+      toast.error(payrollErr(err, 'Could not create run'));
     } finally {
       setBusyId(null);
     }
@@ -498,7 +531,7 @@ export default function PayrollPage() {
         title={canAdmin ? 'Payroll' : 'My payslips'}
         description={
           canAdmin
-            ? 'Monthly payroll runs, pay components, and payslips'
+            ? 'Create a run, calculate payslips from Staff pay / packages, submit for Super Admin to lock'
             : 'Download your locked payslips after payroll is approved for the period'
         }
         icon={Wallet}
@@ -724,7 +757,15 @@ export default function PayrollPage() {
                       {payslips.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="py-6 text-center text-muted-foreground">
-                            Calculate this run to generate payslips.
+                            {selectedRun.status === 'calculated' &&
+                            Number(selectedRun.employee_count || 0) < 1 ? (
+                              <>
+                                No active employees produced payslips for this period.
+                                Open the Staff pay or Packages tab, then Calculate again.
+                              </>
+                            ) : (
+                              'Calculate this run to generate payslips.'
+                            )}
                           </td>
                         </tr>
                       ) : null}

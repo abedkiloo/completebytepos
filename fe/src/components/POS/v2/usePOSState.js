@@ -46,6 +46,7 @@ import { buildSaleCommitSummary } from '../../../utils/saleCommitSummary';
 import { correctionLooksUnchanged } from '../../../utils/correctionUnchanged';
 import { dispatchSaleCorrectionSubmitted } from '../../../utils/saleCorrectionEvents';
 import { prependCustomerToList } from '../../../utils/walkInCustomer';
+import { newIdempotencyKey } from '../../../utils/idempotencyKey';
 import {
   salesShowDiscount,
   salesShowTax,
@@ -571,9 +572,18 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
     continueCartRecovery();
   }, [cartRecovery, continueCartRecovery]);
 
-  const startNewSaleFromRecovery = useCallback(() => {
+  const startNewSaleFromRecovery = useCallback(async () => {
     setRecoveryBusy(true);
     try {
+      const abandonId = cartRecovery?.holding?.id || holdingId;
+      // Returned corrections stay in the queue — only cancel ordinary drafts.
+      if (abandonId && !returnedSaleNotice) {
+        try {
+          await salesAPI.cancelHolding(abandonId);
+        } catch {
+          /* draft may already be gone */
+        }
+      }
       if (cartDraftKey) clearRetailCartDraft(cartDraftKey);
       setCart([]);
       setCartRecovery(null);
@@ -591,7 +601,7 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
     } finally {
       setRecoveryBusy(false);
     }
-  }, [cartDraftKey, customers]);
+  }, [cartDraftKey, cartRecovery, customers, holdingId, returnedSaleNotice]);
 
   // Debounced product reload on filter/search changes.
   useEffect(() => {
@@ -806,13 +816,20 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
     setCart((prev) => prev.filter((i) => cartItemKey(i) !== cartItemKey(item)));
   }, []);
 
-  const clearCart = useCallback(() => {
+  const clearCart = useCallback(async () => {
+    if (holdingId && !returnedSaleNotice) {
+      try {
+        await salesAPI.cancelHolding(holdingId);
+      } catch {
+        /* draft may already be gone */
+      }
+    }
     if (cartDraftKey) clearRetailCartDraft(cartDraftKey);
     setCart([]);
     setReturnedSaleNotice(null);
     setCorrectionSnapshot(null);
     setHoldingId(null);
-  }, [cartDraftKey]);
+  }, [cartDraftKey, holdingId, returnedSaleNotice]);
 
   // ------------------------------------------------------------------
   // Totals
@@ -1008,6 +1025,7 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
           return body;
         };
         let res;
+        const submitKey = newIdempotencyKey();
         if (holdingId) {
           let customerId = customerIdForSale(selectedCustomer);
           if (
@@ -1031,7 +1049,7 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
             holdingPayload.payment_reference = payload.payment_reference || '';
             holdingPayload.amount_paid = payload.amount_paid;
           }
-          await salesAPI.saveHolding(holdingPayload);
+          await salesAPI.saveHolding(holdingPayload, { idempotencyKey: `${submitKey}-hold` });
           res = await salesAPI.checkout(
             holdingId,
             toCheckoutBody({
@@ -1044,6 +1062,7 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
               client_channel: 'web',
               confirm_unchanged: Boolean(pendingSaleData?.unchangedCorrection),
             }),
+            { idempotencyKey: `${submitKey}-checkout` },
           );
         } else {
           const { payment_receipt_file: receiptFile, ...jsonPayload } = payload;
@@ -1059,9 +1078,9 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
               }
             });
             body.append('payment_receipt_image', receiptFile);
-            res = await salesAPI.create(body);
+            res = await salesAPI.create(body, { idempotencyKey: submitKey });
           } else {
-            res = await salesAPI.create(jsonPayload);
+            res = await salesAPI.create(jsonPayload, { idempotencyKey: submitKey });
           }
         }
         const backendTotal = parseFloat(res.data.total) || 0;

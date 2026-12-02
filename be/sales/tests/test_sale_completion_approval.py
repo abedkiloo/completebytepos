@@ -1695,7 +1695,7 @@ class SaleCompletionApprovalAPITests(SalesAPITestCase):
         debt = CustomerWalletTransaction.objects.get(sale=sale, source_type='debt')
         self.assertEqual(debt.amount, Decimal('100.00'))
 
-    def test_admin_return_without_clear_payment_keeps_tender(self):
+    def test_admin_return_always_clears_tender_even_when_flag_false(self):
         payload = self._sale_payload(amount='100.00')
         created = self.client.post('/api/sales/', payload, format='json')
         sale_id = created.data['id']
@@ -1713,4 +1713,6 @@ class SaleCompletionApprovalAPITests(SalesAPITestCase):
         self.assertEqual(returned.status_code, status.HTTP_200_OK, returned.data)
         sale = Sale.objects.get(pk=sale_id)
         self.assertEqual(sale.status, 'holding')
-        self.assertEqual(sale.amount_paid, Decimal('100.00'))
+        self.assertEqual(sale.amount_paid, Decimal('0'))
+        self.assertEqual(sale.change, Decimal('0'))
+        self.assertEqual(sale.payment_reference, '')

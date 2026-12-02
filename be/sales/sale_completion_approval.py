@@ -338,16 +338,43 @@ def record_rejected_sale_complete_change(
     )
 
 
+def detach_sale_debt_settlement_allocations(sale: Sale) -> int:
+    """
+    Drop repayment allocation rows so a returned/removed sale keeps no hanging pay link.
+
+    Args:
+        sale: Sale being returned or discarded. Must have a primary key.
+
+    Returns:
+        int: Number of ``DebtSettlementAllocation`` rows deleted (0–200 typical).
+        Settlement wallet credits stay on the customer; only the sale link is cut.
+
+    Raises:
+        None.
+
+    Side effects:
+        Deletes allocation rows for this sale only. Does not change wallet balances.
+    """
+    from sales.models import DebtSettlementAllocation
+
+    if sale is None or not getattr(sale, 'pk', None):
+        return 0
+    deleted, _ = DebtSettlementAllocation.objects.filter(sale=sale).delete()
+    return int(deleted or 0)
+
+
 def reverse_sale_wallet_effects(sale: Sale, *, user, reason: str) -> None:
     """Undo wallet payment / debt / overpayment for a sale returned for correction.
 
     Adjusts the wallet and **deletes** the original rows so re-completion can
     post fresh debt. Do not leave ``source_type=other`` residue — those rows
-    polluted customer debt ledgers and looked like repayments.
+    polluted customer debt ledgers and looked like repayments. Also detaches
+    debt-settlement allocations so repayments are not left hanging on the sale.
     """
     from sales.models import CustomerWalletTransaction
 
     del user, reason  # kept for call-site compatibility / audit at higher layer
+    detach_sale_debt_settlement_allocations(sale)
     customer = sale.customer
     if customer is None:
         return
@@ -458,7 +485,21 @@ def _truthy_flag(value) -> bool:
 
 
 def clear_sale_tender_fields(sale: Sale) -> None:
-    """Zero till payment so the sale reads as unpaid after an admin correction."""
+    """
+    Zero till payment so a returned or abandoned sale has no hanging tender.
+
+    Args:
+        sale: Sale row to clear. Must already be saved (has pk).
+
+    Returns:
+        None.
+
+    Raises:
+        None.
+
+    Side effects:
+        Sets ``amount_paid`` and ``change`` to 0 and clears ``payment_reference``.
+    """
     sale.amount_paid = Decimal('0')
     sale.change = Decimal('0')
     sale.payment_reference = ''
@@ -471,16 +512,18 @@ def admin_return_sale_for_correction(
     *,
     user,
     reason: str,
-    clear_payment: bool = False,
+    clear_payment: bool = True,
 ) -> Sale:
     """Admin-only: send an approved or posted sale back to the seller for editing.
 
-    ``clear_payment`` removes an erroneous till payment (amount paid → 0) after
-    books/wallet are reversed, so Terminal opens unpaid and the customer is not
-    left looking paid. The correction fingerprint still records the old tender.
+    Till tender is always cleared after the correction fingerprint is stored so
+    Terminal never reopens a returned sale that still looks paid. ``clear_payment``
+    is kept for call-site compatibility and is ignored when False — payment must
+    leave with the return.
     """
     from approvals.permissions import user_has_admin_checker_override
 
+    del clear_payment  # always clear — hanging tender on returned sales is a bug
     if not user_has_admin_checker_override(user):
         raise ValidationError(ADMIN_OVERRIDE_REQUIRED)
     reason = (reason or '').strip()
@@ -509,19 +552,18 @@ def admin_return_sale_for_correction(
     fingerprint_source_status = previous
     sale.status = 'holding'
     sale.save(update_fields=['status', 'updated_at'])
-    # Fingerprint while the old tender is still on the sale, then clear if asked.
+    # Fingerprint while the old tender is still on the sale, then always clear.
     record_rejected_sale_complete_change(
         sale,
         checker=user,
         reason=reason,
         previous_status=fingerprint_source_status,
     )
-    if clear_payment:
-        clear_sale_tender_fields(sale)
+    # Completed path already detached via unpost; awaiting_payment still needs it.
+    detach_sale_debt_settlement_allocations(sale)
+    clear_sale_tender_fields(sale)
     notify_sale_returned_for_correction(sale, user, reason)
     return sale
-
-
 def sale_can_be_permanently_discarded(sale: Sale) -> bool:
     """
     True when an admin may permanently hide this sale from lists/reports.
@@ -577,8 +619,9 @@ def discard_returned_sale(
             or refunds exist.
 
     Side effects:
-        Sets status discarded; closes related daily-note return tasks; no stock
-        or wallet changes.
+        Sets status discarded; clears till tender; detaches settlement
+        allocations; closes related daily-note return tasks; no stock or
+        wallet balance changes (return-for-correction already reversed books).
     """
     reason = (reason or '').strip()
     if not reason:
@@ -594,6 +637,9 @@ def discard_returned_sale(
     if sale.refunds.exists():
         raise ValidationError(DISCARD_HAS_REFUNDS)
 
+    detach_sale_debt_settlement_allocations(sale)
+    clear_sale_tender_fields(sale)
+    sale.refresh_from_db()
     sale.status = 'discarded'
     note = (getattr(sale, 'notes', None) or '').strip()
     discard_line = f'Permanently removed by admin: {reason[:500]}'
@@ -604,7 +650,6 @@ def discard_returned_sale(
 
     complete_sale_return_notes(record_id=sale.pk)
     return sale
-
 
 WALLET_CHANGED_MESSAGE = (
     '{customer} now has KES {balance} in their wallet, but this sale was sent '

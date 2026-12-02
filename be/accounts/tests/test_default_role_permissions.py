@@ -216,6 +216,34 @@ class DefaultRolePermissionTests(TestCase):
         self.assertFalse(self._has(self.manager_role, 'reports', 'profit'))
         self.assertFalse(self._has(self.sales_role, 'reports', 'profit'))
 
+    def test_manager_can_run_payroll_but_not_approve(self):
+        """Corrected: Manager creates/calculates/submits; Super Admin locks."""
+        for action in ('view', 'create', 'update', 'manage', 'export', 'view_own'):
+            self.assertTrue(
+                self._has(self.manager_role, 'payroll', action),
+                f'Manager should have payroll.{action}',
+            )
+        self.assertFalse(self._has(self.manager_role, 'payroll', 'approve'))
+        self.assertTrue(self._has(self.super_role, 'payroll', 'approve'))
+        for action in ('view', 'create', 'update'):
+            self.assertTrue(
+                self._has(self.manager_role, 'employees', action),
+                f'Manager needs employees.{action} to staff payroll',
+            )
+        self.assertFalse(self._has(self.sales_role, 'payroll', 'create'))
+        self.assertTrue(self._has(self.sales_role, 'payroll', 'view_own'))
+
+    def test_grant_payroll_ops_to_manager_is_additive(self):
+        from accounts.role_definitions import grant_payroll_ops_to_manager
+
+        create = Permission.objects.get(module='payroll', action='create')
+        self.manager_role.permissions.remove(create)
+        self.assertFalse(self._has(self.manager_role, 'payroll', 'create'))
+        added = grant_payroll_ops_to_manager()
+        self.assertGreaterEqual(added, 1)
+        self.assertTrue(self._has(self.manager_role, 'payroll', 'create'))
+        self.assertEqual(grant_payroll_ops_to_manager(), 0)
+
     def test_ensure_permissions_creates_settings_approve_row(self):
         ensure_permissions()
         self.assertTrue(

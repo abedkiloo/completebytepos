@@ -98,4 +98,72 @@ describe('PayrollPage', () => {
       expect(payrollAPI.listRuns).toHaveBeenCalled();
     });
   });
+
+  test('corrected: create permission alone opens New run UI', async () => {
+    localStorage.setItem(
+      'permissions',
+      JSON.stringify([{ module: 'payroll', action: 'create', name: 'payroll.create' }])
+    );
+    localStorage.setItem('user', JSON.stringify({ is_superuser: false }));
+    localStorage.setItem('profile', JSON.stringify({ role: 'manager' }));
+    render(<PayrollPage />);
+    expect(await screen.findByRole('button', { name: /New run/i })).toBeInTheDocument();
+  });
+
+  test('corrected: profile role admin opens payroll runs without superuser flag', async () => {
+    localStorage.setItem('permissions', JSON.stringify([]));
+    localStorage.setItem('user', JSON.stringify({ is_superuser: false }));
+    localStorage.setItem('profile', JSON.stringify({ role: 'admin' }));
+    render(<PayrollPage />);
+    expect(await screen.findByText('Payroll')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /New run/i })).toBeInTheDocument();
+  });
+
+  test('corrected: empty calculate guides user to Staff pay', async () => {
+    const { toast } = require('../../utils/toast');
+    const userEvent = require('@testing-library/user-event').default;
+    payrollAPI.listRuns.mockResolvedValue({
+      data: {
+        results: [{
+          id: 8,
+          period: '2026-04',
+          status: 'draft',
+          employee_count: 0,
+          gross_total: '0',
+          deduction_total: '0',
+          net_total: '0',
+          can_calculate: true,
+          can_submit: false,
+          can_approve: false,
+          can_cancel: true,
+        }],
+      },
+    });
+    payrollAPI.calculateRun.mockResolvedValue({
+      data: {
+        id: 8,
+        period: '2026-04',
+        status: 'calculated',
+        employee_count: 0,
+        gross_total: '0',
+        deduction_total: '0',
+        net_total: '0',
+        can_calculate: true,
+        can_submit: false,
+        can_approve: false,
+        can_cancel: true,
+      },
+    });
+    payrollAPI.runPayslips.mockResolvedValue({ data: [] });
+    payrollAPI.runSummary.mockResolvedValue({ data: { by_department: [] } });
+    render(<PayrollPage />);
+    await userEvent.click(await screen.findByText('2026-04'));
+    await userEvent.click(await screen.findByRole('button', { name: /Calculate/i }));
+    await waitFor(() => {
+      expect(payrollAPI.calculateRun).toHaveBeenCalledWith(8);
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/No payslips|Staff pay|role package/i)
+      );
+    });
+  });
 });
