@@ -2,15 +2,17 @@
 Employee claims for money they spent.
 
 A normal employee files a claim. It appears in Expenses as a pending
-claim. A manager approves or returns a staff claim. A director decides
-a manager's own claim. The person who filed it cannot decide it.
+claim. A manager (or director for a manager's claim) accepts or returns
+it. Acceptance moves the claim to ``pending_admin`` — it is **not** yet
+an expense. An admin / super admin must then approve it before it is
+included in expenses, journals, and trading profit.
 
-Approving posts the row as an approved expense and tries the same
-journal as a store expense. It does not change stock, wallets, or sales.
+The person who filed it cannot decide it. Manager acceptance does not
+post a journal.
 
 Public entry points:
     - ``file_claim`` — create one pending claim
-    - ``decide_claim`` — approve or return it
+    - ``decide_claim`` — manager accept (→ pending_admin) or return
     - ``may_decide_claim`` — whether this person may decide this claim
 """
 
@@ -147,17 +149,18 @@ def may_decide_claim(actor, expense: Expense) -> bool:
 @transaction.atomic
 def decide_claim(actor, expense: Expense, decision: str, reason: str = '') -> Expense:
     """
-    Approve or return one pending claim.
+    Manager-accept or return one pending claim.
 
     Args:
         actor: Manager or director who is not the claimant.
         expense: Pending claim.
-        decision: ``approved`` or ``rejected``. Other values are refused.
+        decision: ``approved`` (manager accept → ``pending_admin``) or
+            ``rejected``. Other values are refused.
         reason: Required when returning, 1–300 characters. Ignored when
-            approving. Blank is refused on a return.
+            accepting. Blank is refused on a return.
 
     Returns:
-        The same expense, now ``approved`` or ``rejected``.
+        The same expense, now ``pending_admin`` or ``rejected``.
 
     Raises:
         PermissionDenied: This person cannot decide this claim.
@@ -166,10 +169,10 @@ def decide_claim(actor, expense: Expense, decision: str, reason: str = '') -> Ex
             than 300 characters.
 
     Side effects:
-        Approval sets ``approved_by`` and tries an accounting journal.
-        A journal failure is logged and does not undo the approval.
-        A return appends the reason to notes and notifies the employee
-        on their daily notes. No SMS and no stock change.
+        Manager accept sets ``manager_approved_by`` and status
+        ``pending_admin`` — **no** journal and **not** counted in expenses
+        until an admin final-approves. A return appends the reason to notes
+        and notifies the employee on their daily notes. No SMS / stock change.
     """
     if not getattr(expense, 'is_claim', False):
         raise ValidationError('This is not an employee claim.')
@@ -179,38 +182,33 @@ def decide_claim(actor, expense: Expense, decision: str, reason: str = '') -> Ex
         raise PermissionDenied('You cannot decide this claim.')
     choice = str(decision or '').strip().lower()[:20]
     if choice == 'approved':
-        return _approve(expense, actor)
+        return _manager_accept(expense, actor)
     if choice == 'rejected':
         return _reject(expense, actor, reason)
     raise ValidationError({'decision': 'Choose approved or rejected.'})
 
 
-def _approve(expense: Expense, actor) -> Expense:
+def _manager_accept(expense: Expense, actor) -> Expense:
     """
-    Post a pending claim as an approved expense.
+    Move a pending claim to ``pending_admin`` after manager/director accept.
 
     Args:
         expense: Pending claim already checked by ``decide_claim``.
-        actor: Person stored on ``approved_by``.
+        actor: Person stored on ``manager_approved_by``.
 
     Returns:
-        The approved expense.
+        The claim with status ``pending_admin``.
 
     Side effects:
-        Saves status and approver. Best-effort journal. Completes any
-        earlier return notice for this expense.
+        Saves status and manager approver. Completes any earlier return
+        notice. Does **not** post a journal or set ``approved_by``.
     """
-    expense.status = 'approved'
-    expense.approved_by = actor
-    expense.save(update_fields=['status', 'approved_by', 'updated_at'])
+    expense.status = 'pending_admin'
+    expense.manager_approved_by = actor
+    expense.save(update_fields=['status', 'manager_approved_by', 'updated_at'])
     from daily_notes.approval_notice import SOURCE_EXPENSE, complete_rejection_notices
 
     complete_rejection_notices(source=SOURCE_EXPENSE, record_id=expense.id)
-    try:
-        from accounting.services import create_expense_journal_entry
-        create_expense_journal_entry(expense)
-    except Exception:
-        logger.exception('Could not post a journal for expense claim %s', expense.pk)
     return expense
 
 

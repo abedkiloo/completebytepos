@@ -40,6 +40,8 @@ const summaryPayload = {
     gross_profit: 270,
     expenses: 0,
     expenses_excluded: 0,
+    salaries: 0,
+    salaries_count: 0,
     other_income: 0,
     net_profit: 270,
     collected_on_sales: 350,

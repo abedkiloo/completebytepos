@@ -30,6 +30,9 @@ class ExpenseSerializer(serializers.ModelSerializer):
     category_include_in_trading_profit = serializers.SerializerMethodField()
     created_by_name = serializers.CharField(source='created_by.username', read_only=True)
     approved_by_name = serializers.CharField(source='approved_by.username', read_only=True)
+    manager_approved_by_name = serializers.CharField(
+        source='manager_approved_by.username', read_only=True,
+    )
     image_url = serializers.SerializerMethodField()
     amount = serializers.DecimalField(
         max_digits=10,
@@ -52,10 +55,12 @@ class ExpenseSerializer(serializers.ModelSerializer):
             'amount', 'description', 'payment_method', 'status',
             'vendor', 'receipt_number', 'image', 'image_url', 'expense_date',
             'created_by', 'created_by_name', 'approved_by', 'approved_by_name',
+            'manager_approved_by', 'manager_approved_by_name',
             'notes', 'needs_redo', 'is_claim', 'created_at', 'updated_at'
         ]
         read_only_fields = [
-            'expense_number', 'status', 'approved_by', 'created_at', 'updated_at',
+            'expense_number', 'status', 'approved_by', 'manager_approved_by',
+            'created_at', 'updated_at',
             'image_url', 'needs_redo', 'is_claim',
         ]
 

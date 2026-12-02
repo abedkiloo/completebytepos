@@ -1,4 +1,4 @@
-"""Trading profit for week / month / year (net sales − COGS − expenses + income)."""
+"""Trading profit for week / month / year (net sales − COGS − expenses − salaries + income)."""
 
 from __future__ import annotations
 
@@ -223,12 +223,61 @@ def _trading_expenses_qs(*, start, end, included: bool = True):
     return expenses_qs
 
 
+def _trading_payroll_qs(*, start, end):
+    """
+    Locked (approved) payroll runs whose pay period overlaps the report window.
+
+    Draft / calculated / pending_approval / cancelled runs are excluded — only
+    closed & accepted (``locked``) salaries hit trading profit.
+
+    Args:
+        start: Inclusive lower bound (datetime or date); ``None`` = open.
+        end: Inclusive upper bound (datetime or date); ``None`` = open.
+
+    Returns:
+        QuerySet of ``PayrollRun`` rows (may be empty when the package feature
+        or payroll module is off).
+    """
+    from payroll.models import PayrollRun
+    from reports.module_settings import reports_payroll_in_trading_profit_enabled
+
+    if not reports_payroll_in_trading_profit_enabled():
+        return PayrollRun.objects.none()
+
+    qs = PayrollRun.objects.filter(status=PayrollRun.STATUS_LOCKED)
+    start_d = _as_date(start)
+    end_d = _as_date(end)
+    # Period overlap: run ends on/after window start AND starts on/before window end.
+    if start_d is not None:
+        qs = qs.filter(period_end__gte=start_d)
+    if end_d is not None:
+        qs = qs.filter(period_start__lte=end_d)
+    return qs
+
+
+def _trading_payroll_totals(*, start, end) -> tuple[Decimal, int]:
+    """
+    Sum locked payroll ``gross_total`` for the window.
+
+    Args:
+        start: Inclusive lower bound; ``None`` = open.
+        end: Inclusive upper bound; ``None`` = open.
+
+    Returns:
+        ``(gross_total, run_count)``. Gross is quantized money ≥ 0; count 0–1200.
+    """
+    qs = _trading_payroll_qs(start=start, end=end)
+    agg = qs.aggregate(total=Sum('gross_total'), run_count=Count('id'))
+    return _d(agg['total']), int(agg['run_count'] or 0)
+
+
 def compute_trading_profit(*, start, end) -> dict[str, Any]:
     """
-    Net profit = (gross sales − refunds) − (COGS − refund COGS) − expenses + other income.
+    Net profit = net sales − COGS − expenses − locked payroll salaries + other income.
 
     Revenue uses Sale.total (tax-inclusive). ``tax_amount`` is returned for visibility only.
     Expenses: approved + category.include_in_trading_profit (default on per category).
+    Salaries: only ``PayrollRun`` rows with status ``locked`` (run + accepted).
     """
     sales_qs, refund_qs = _period_sales_and_refunds(start=start, end=end)
 
@@ -296,6 +345,8 @@ def compute_trading_profit(*, start, end) -> dict[str, Any]:
     expenses_excluded_total = _d(excl_agg['total'])
     expenses_excluded_count = int(excl_agg['expenses_count'] or 0)
 
+    salaries_total, salaries_count = _trading_payroll_totals(start=start, end=end)
+
     start_d = _as_date(start)
     end_d = _as_date(end)
     income_qs = Income.objects.filter(status='approved')
@@ -325,23 +376,24 @@ def compute_trading_profit(*, start, end) -> dict[str, Any]:
     purchases_total = _d(purchases_qs.aggregate(total=Sum('total_cost'))['total'])
 
     gross_profit = net_sales - cogs
-    net_profit = gross_profit - expenses_total + other_income
+    net_profit = gross_profit - expenses_total - salaries_total + other_income
     margin = float(net_profit / net_sales * 100) if net_sales > 0 else 0.0
 
-    # Cash trading profit: same COGS/expenses/income, but revenue = cash taken
-    # on period sales + debt settlements received in the period (not unpaid).
+    # Cash trading profit: same COGS/expenses/salaries/income, but revenue = cash
+    # taken on period sales + debt settlements received in the period (not unpaid).
     cash_in_period = collected_on_sales + debt_collections
     cash_gross_profit = cash_in_period - cogs
-    cash_net_profit = cash_gross_profit - expenses_total + other_income
+    cash_net_profit = cash_gross_profit - expenses_total - salaries_total + other_income
     cash_margin = (
         float(cash_net_profit / cash_in_period * 100) if cash_in_period > 0 else 0.0
     )
 
     return {
         'basis': 'trading',
-        'formula': 'net_sales - cogs - expenses + other_income',
+        'formula': 'net_sales - cogs - expenses - salaries + other_income',
         'cash_formula': (
-            '(collected_on_sales + debt_collections) - cogs - expenses + other_income'
+            '(collected_on_sales + debt_collections) - cogs - expenses '
+            '- salaries + other_income'
         ),
         'gross_sales': _money(gross_sales),
         'refunds': _money(refunds_total),
@@ -356,6 +408,8 @@ def compute_trading_profit(*, start, end) -> dict[str, Any]:
         'expenses_count': expenses_count,
         'expenses_excluded': _money(expenses_excluded_total),
         'expenses_excluded_count': expenses_excluded_count,
+        'salaries': _money(salaries_total),
+        'salaries_count': salaries_count,
         'other_income': _money(other_income),
         'purchases': _money(purchases_total),
         'net_profit': _money(net_profit),
@@ -373,7 +427,8 @@ def compute_trading_profit(*, start, end) -> dict[str, Any]:
         'cash_vs_debt_note': (
             'Trading profit (accrual) uses full sale totals including unpaid / debt. '
             'Cash trading profit uses only money collected on these sales plus debt '
-            'collections received this period, with the same COGS and expenses. '
+            'collections received this period, with the same COGS, expenses, and '
+            'locked payroll salaries. '
             'When customers still owe, cash profit is lower than trading profit.'
         ),
     }
@@ -757,6 +812,7 @@ BREAKDOWN_METRICS = frozenset({
     'gross_profit',
     'expenses',
     'expenses_excluded',
+    'salaries',
     'other_income',
     'net_profit',
     'collected_on_sales',
@@ -1009,6 +1065,38 @@ def compute_metric_breakdown(
             'truncated': total_count > row_limit,
         }
 
+    if metric == 'salaries':
+        payroll_qs = _trading_payroll_qs(start=start, end=end)
+        total_count = payroll_qs.count()
+        runs = list(payroll_qs.order_by('-period_end', '-id')[:row_limit])
+        rows = [
+            {
+                'id': run.id,
+                'label': getattr(run, 'period_label', None) or f'Payroll #{run.id}',
+                'sublabel': (
+                    f'{run.period_start} → {run.period_end} · locked · '
+                    f'{run.employee_count} staff'
+                ),
+                'amount': _money(run.gross_total),
+                'lines': [],
+            }
+            for run in runs
+        ]
+        return {
+            **base,
+            'title': 'Salaries (locked payroll)',
+            'explanation': (
+                'Gross pay from payroll runs that were calculated, submitted, and '
+                'accepted (locked). Draft or pending runs do not reduce trading profit.'
+            ),
+            'formula': 'Sum of locked payroll run gross totals',
+            'total': summary['salaries'],
+            'rows': rows,
+            'row_count': total_count,
+            'rows_shown': len(rows),
+            'truncated': total_count > row_limit,
+        }
+
     if metric == 'other_income':
         start_d = _as_date(start)
         end_d = _as_date(end)
@@ -1054,14 +1142,16 @@ def compute_metric_breakdown(
             'title': 'Trading profit',
             'explanation': (
                 'Accrual trading profit: full net sales (including unpaid), '
-                'minus COGS and included expenses, plus other income.'
+                'minus COGS, included expenses, and locked payroll salaries, '
+                'plus other income.'
             ),
-            'formula': 'Net sales − COGS − expenses + other income',
+            'formula': 'Net sales − COGS − expenses − salaries + other income',
             'total': summary['net_profit'],
             'components': [
                 _component('Net sales', summary['net_sales']),
                 _component('COGS', summary['cogs'], op='−'),
                 _component('Expenses', summary['expenses'], op='−'),
+                _component('Salaries (locked payroll)', summary['salaries'], op='−'),
                 _component('Other income', summary['other_income'], op='+'),
                 _component('Trading profit', summary['net_profit'], op='='),
             ],
@@ -1199,15 +1289,16 @@ def compute_metric_breakdown(
         **base,
         'title': 'Cash trading profit',
         'explanation': (
-            'Cash in minus COGS and expenses, plus other income. '
-            'Uses the same costs as accrual trading profit.'
+            'Cash in minus COGS, expenses, and locked payroll salaries, '
+            'plus other income. Uses the same costs as accrual trading profit.'
         ),
-        'formula': 'Cash in − COGS − expenses + other income',
+        'formula': 'Cash in − COGS − expenses − salaries + other income',
         'total': summary['cash_net_profit'],
         'components': [
             _component('Cash in', summary['cash_in_period']),
             _component('COGS', summary['cogs'], op='−'),
             _component('Expenses', summary['expenses'], op='−'),
+            _component('Salaries (locked payroll)', summary['salaries'], op='−'),
             _component('Other income', summary['other_income'], op='+'),
             _component('Cash trading profit', summary['cash_net_profit'], op='='),
         ],

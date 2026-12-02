@@ -326,8 +326,8 @@ MODULE_DEFINITIONS: list[dict[str, Any]] = [
             _f(
                 'employee_claims',
                 'Employee expense claims',
-                'A staff member claims money they spent. It appears in Expenses. '
-                'A manager approves a staff claim. A director approves a manager’s claim.',
+                'A staff member claims money they spent. A manager accepts first; '
+                'an admin or super admin must then approve before it counts as an expense.',
                 1,
             ),
         ],
@@ -446,6 +446,12 @@ MODULE_DEFINITIONS: list[dict[str, Any]] = [
                 'Trading profit & COGS',
                 'Trading profit desk, COGS drill-down, and COGS Excel export.',
                 7,
+            ),
+            _f(
+                'payroll_in_trading_profit',
+                'Payroll salaries in trading profit',
+                'Subtract locked (approved) payroll run gross totals from trading profit.',
+                8,
             ),
         ],
     },
@@ -669,7 +675,12 @@ PRESETS: dict[str, dict[str, Any]] = {
                 'income_statement',
                 'trial_balance',
             ],
-            'reports': ['sales_reports', 'financial_reports'],
+            'reports': [
+                'sales_reports',
+                'financial_reports',
+                'trading_profit',
+                'payroll_in_trading_profit',
+            ],
         },
         'disable_unlisted': False,
     },

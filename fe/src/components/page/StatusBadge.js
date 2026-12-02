@@ -5,6 +5,7 @@ const ACTIVE_VARIANT = { active: 'success', inactive: 'secondary' };
 
 const STATUS_VARIANT = {
   pending: 'warning',
+  pending_admin: 'warning',
   approved: 'success',
   rejected: 'destructive',
   paid: 'success',

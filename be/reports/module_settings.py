@@ -85,6 +85,27 @@ def reports_trading_profit_enabled() -> bool:
     return is_module_feature_enabled(MODULE, 'trading_profit')
 
 
+def reports_payroll_in_trading_profit_enabled() -> bool:
+    """
+    Whether locked payroll salaries subtract from trading profit.
+
+    Returns:
+        bool: True only when trading profit is on, the payroll module is on,
+        and the ``payroll_in_trading_profit`` catalog feature is on.
+        Defaults to True when the feature row is missing.
+    """
+    if not reports_trading_profit_enabled():
+        return False
+    try:
+        from settings.models import ModuleSettings
+
+        if not ModuleSettings.is_module_enabled('payroll'):
+            return False
+    except Exception:
+        return False
+    return is_module_feature_enabled(MODULE, 'payroll_in_trading_profit')
+
+
 def reports_enable_invoice_reports() -> bool:
     return _enabled('enable_invoice_reports', True)
 

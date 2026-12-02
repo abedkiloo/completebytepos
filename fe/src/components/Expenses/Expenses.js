@@ -290,7 +290,9 @@ const Expenses = () => {
         payment_method: claimForm.payment_method,
       });
       setShowClaim(false);
-      toast.success('Claim sent. It is in Expenses until a manager decides it.');
+      toast.success(
+        'Claim sent. A manager accepts first; an admin must then approve it before it counts as an expense.'
+      );
       loadExpenses();
     } catch (error) {
       const data = error.response?.data;
@@ -311,7 +313,7 @@ const Expenses = () => {
         decision,
         rejection_reason: '',
       });
-      toast.success('Claim approved.');
+      toast.success('Claim accepted. Waiting for admin approval.');
       loadExpenses();
     } catch (error) {
       toast.error(error.response?.data?.error || 'Could not decide this claim.');
@@ -390,7 +392,9 @@ const Expenses = () => {
     if (!returning) return;
     setReturnBusy(true);
     try {
-      if (returning.is_claim) {
+      // Manager returns a pending claim via decide-claim; admin returns a
+      // manager-accepted claim (pending_admin) via the expense reject API.
+      if (returning.is_claim && returning.status === 'pending') {
         await expensesAPI.decideClaim(returning.id, {
           decision: 'rejected',
           rejection_reason: reason,
@@ -398,7 +402,11 @@ const Expenses = () => {
         toast.success('Claim returned.');
       } else {
         await expensesAPI.reject(returning.id, { rejection_reason: reason });
-        toast.success(rejectionReturnedMessage('expense'));
+        toast.success(
+          returning.is_claim
+            ? 'Claim returned by admin.'
+            : rejectionReturnedMessage('expense')
+        );
       }
       setReturning(null);
       loadExpenses();
@@ -551,6 +559,7 @@ const Expenses = () => {
               options={[
                 { id: '', name: 'All Status' },
                 { id: 'pending', name: 'Pending' },
+                { id: 'pending_admin', name: 'Pending admin' },
                 { id: 'approved', name: 'Approved' },
                 { id: 'rejected', name: 'Rejected' },
                 { id: 'paid', name: 'Paid' }
@@ -622,7 +631,7 @@ const Expenses = () => {
             title={canViewExpenses ? 'No expenses found' : 'No claims yet'}
             description={canViewExpenses
               ? 'Adjust filters or record your first expense, including the date it occurred. The total above still reflects this date range.'
-              : 'Claim money you spent. It appears here until a manager decides it.'}
+              : 'Claim money you spent. A manager accepts first; an admin must approve before it counts.'}
             actionLabel={canClaim ? 'Claim' : 'Add expense'}
             onAction={canClaim && !canCreateExpense ? openClaim : handleAdd}
           />
@@ -725,7 +734,7 @@ const Expenses = () => {
                               size="sm"
                               data-testid={`claim-approve-${expense.id}`}
                               onClick={() => handleDecideClaim(expense, 'approved')}
-                              title="Approve claim"
+                              title="Accept claim (send to admin)"
                             >
                               <Check className="h-4 w-4 text-success" />
                             </Button>
@@ -736,6 +745,35 @@ const Expenses = () => {
                               aria-label="Return claim"
                               onClick={() => setReturning(expense)}
                               title="Return claim"
+                            >
+                              <X className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </>
+                        )}
+                        {expense.status === 'pending_admin' && expense.is_claim &&
+                          canApproveFinancialRecord(
+                            expense,
+                            storeSettings,
+                            undefined,
+                            'expenses',
+                          ) && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              data-testid={`claim-admin-approve-${expense.id}`}
+                              onClick={() => handleApprove(expense.id)}
+                              title="Admin approve claim"
+                            >
+                              <Check className="h-4 w-4 text-success" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              data-testid={`claim-admin-return-${expense.id}`}
+                              aria-label="Return claim"
+                              onClick={() => setReturning(expense)}
+                              title="Return claim to requester"
                             >
                               <X className="h-4 w-4 text-destructive" />
                             </Button>

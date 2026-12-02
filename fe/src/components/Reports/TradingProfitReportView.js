@@ -753,8 +753,8 @@ export default function TradingProfitReportView() {
                 onClick={() => openBreakdown('cash_in_period')}
                 className="mt-3 block text-left text-xs text-muted-foreground hover:underline"
               >
-                Cash in {formatCurrency(summary.cash_in_period ?? 0)} − same COGS &amp;
-                expenses as trading profit.
+                Cash in {formatCurrency(summary.cash_in_period ?? 0)} − same COGS,
+                expenses &amp; salaries as trading profit.
               </button>
             </CardContent>
           </Card>
@@ -763,7 +763,7 @@ export default function TradingProfitReportView() {
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Trading profit (accrual)</CardTitle>
               <p className="text-xs text-muted-foreground">
-                Net sales − COGS − expenses + other income · click any line
+                Net sales − COGS − expenses − salaries + other income · click any line
               </p>
             </CardHeader>
             <CardContent className="space-y-0">
@@ -809,6 +809,13 @@ export default function TradingProfitReportView() {
                 />
               ) : null}
               <Row
+                label={`Salaries / payroll${
+                  summary.salaries_count ? ` (${summary.salaries_count})` : ''
+                }`}
+                value={summary.salaries ?? 0}
+                onClick={() => openBreakdown('salaries')}
+              />
+              <Row
                 label="Other income"
                 value={summary.other_income}
                 muted
@@ -834,7 +841,7 @@ export default function TradingProfitReportView() {
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Cash trading profit</CardTitle>
               <p className="text-xs text-muted-foreground">
-                (Collected + debt collections) − COGS − expenses + other income · click any line
+                (Collected + debt collections) − COGS − expenses − salaries + other income · click any line
               </p>
             </CardHeader>
             <CardContent className="space-y-0">
@@ -880,6 +887,12 @@ export default function TradingProfitReportView() {
                 onClick={() => openBreakdown('expenses')}
               />
               <Row
+                label="Salaries / payroll"
+                value={summary.salaries ?? 0}
+                muted
+                onClick={() => openBreakdown('salaries')}
+              />
+              <Row
                 label="Other income"
                 value={summary.other_income}
                 muted
@@ -908,7 +921,8 @@ export default function TradingProfitReportView() {
                 expense date. Pending voids do not change these numbers until approved.
                 Admins can turn off “Include in trading profit” on an expense category
                 (Expenses → Manage categories) so that category’s spend does not reduce
-                trading profit.
+                trading profit. Salaries only count after a payroll run is calculated,
+                submitted, and accepted (locked) — draft or pending runs are ignored.
               </p>
               <p>
                 Purchases this period ({formatCurrency(summary.purchases)}) are shown for

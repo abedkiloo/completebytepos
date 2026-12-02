@@ -56,6 +56,7 @@ class Expense(models.Model):
 
     STATUS_CHOICES = [
         ('pending', 'Pending'),
+        ('pending_admin', 'Pending admin'),
         ('approved', 'Approved'),
         ('rejected', 'Rejected'),
         ('paid', 'Paid'),
@@ -110,6 +111,14 @@ class Expense(models.Model):
         blank=True,
         related_name='expenses_approved'
     )
+    manager_approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='expenses_manager_approved',
+        help_text='Manager/director who first accepted an employee claim (before admin).',
+    )
     notes = models.TextField(blank=True)
     needs_redo = models.BooleanField(
         default=False,
@@ -118,7 +127,11 @@ class Expense(models.Model):
     is_claim = models.BooleanField(
         default=False,
         db_index=True,
-        help_text='True when an employee claimed this spend and a manager must decide it.',
+        help_text=(
+            'True when an employee claimed this spend. A manager accepts first '
+            '(pending_admin); an admin/super admin must then approve before it '
+            'counts as an expense.'
+        ),
     )
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)

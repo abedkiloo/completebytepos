@@ -234,61 +234,65 @@ class ExpenseService(BaseService):
     @transaction.atomic
     def approve_expense(self, expense: Expense, approved_by) -> Expense:
         """
-        Approve a pending expense and attempt to post its journal.
+        Admin-approve a pending store expense or a manager-accepted claim.
 
         Args:
-            expense: Must be ``pending`` (not already approved) and not an
-                employee claim. Claims are decided by a manager.
-            approved_by: Admin checker; must not be the maker; past-dated
-                rows require admin past-date override.
+            expense: Store expense with ``pending``, or employee claim with
+                ``pending_admin`` (manager already accepted). Claims still
+                ``pending`` must go through ``decide_claim`` first.
+            approved_by: Admin / super admin checker. Past-dated rows require
+                admin past-date override.
 
         Returns:
             Expense with ``status='approved'`` and ``approved_by`` set.
 
         Raises:
             PermissionDenied: Non-admin checker.
-            ValidationError: The row is an employee claim, or the status or
-                maker/checker / past-date rules fail.
+            ValidationError: Wrong status for this row type, or past-date rules.
 
         Side effects:
             Completes rejection notices; best-effort
             ``create_expense_journal_entry`` (journal failure is logged and
-            does **not** roll back approval status).
+            does **not** roll back approval status). Only after this step do
+            claims count in expenses / trading profit.
         """
         from approvals.financial_workflow import (
             validate_checker_not_maker,
             validate_past_dated_checker,
         )
 
-        if getattr(expense, 'is_claim', False):
-            raise ValidationError(
-                'A manager decides an employee claim. Use the claim decision.'
-            )
         require_expense_admin(approved_by)
-        validate_checker_not_maker(approved_by, expense.created_by_id)
         validate_past_dated_checker(approved_by, expense.expense_date, expense.created_at)
         if expense.status == 'approved':
             raise ValidationError('Expense is already approved')
-        if expense.status != 'pending':
-            raise ValidationError('Only pending expenses can be approved.')
-        
+
+        if getattr(expense, 'is_claim', False):
+            if expense.status != 'pending_admin':
+                raise ValidationError(
+                    'A manager must accept this claim first. Then an admin can approve it.'
+                )
+            # Manager already accepted; admin may be a different person (or same
+            # if they also hold manager rights — still allowed as final gate).
+        else:
+            validate_checker_not_maker(approved_by, expense.created_by_id)
+            if expense.status != 'pending':
+                raise ValidationError('Only pending expenses can be approved.')
+
         expense.status = 'approved'
         expense.approved_by = approved_by
-        expense.save()
+        expense.save(update_fields=['status', 'approved_by', 'updated_at'])
         from daily_notes.approval_notice import SOURCE_EXPENSE, complete_rejection_notices
 
         complete_rejection_notices(source=SOURCE_EXPENSE, record_id=expense.id)
-        
-        # Create journal entry for expense
+
         try:
             from accounting.services import create_expense_journal_entry
             create_expense_journal_entry(expense)
         except Exception as e:
-            # Log error but don't fail the approval
             import logging
             logger = logging.getLogger(__name__)
             logger.error(f"Error creating journal entry for expense: {e}")
-        
+
         return expense
 
     @transaction.atomic
@@ -317,13 +321,19 @@ class ExpenseService(BaseService):
         from daily_notes.approval_notice import SOURCE_EXPENSE, notify_approval_rejected
 
         require_expense_admin(rejected_by)
-        validate_checker_not_maker(rejected_by, expense.created_by_id)
         validate_past_dated_checker(rejected_by, expense.expense_date, expense.created_at)
         reason = (reason or '').strip()
         if not reason:
             raise ValidationError({'rejection_reason': 'Say why you are returning this expense.'})
-        if expense.status != 'pending':
-            raise ValidationError('Only pending expenses can be returned to the requester.')
+        if getattr(expense, 'is_claim', False):
+            if expense.status != 'pending_admin':
+                raise ValidationError(
+                    'Only a manager-accepted claim (pending admin) can be returned by an admin.'
+                )
+        else:
+            validate_checker_not_maker(rejected_by, expense.created_by_id)
+            if expense.status != 'pending':
+                raise ValidationError('Only pending expenses can be returned to the requester.')
         expense.status = 'rejected'
         note = f'[Rejected by {getattr(rejected_by, "username", "checker")}] {reason}'
         expense.notes = f'{expense.notes}\n{note}'.strip() if expense.notes else note

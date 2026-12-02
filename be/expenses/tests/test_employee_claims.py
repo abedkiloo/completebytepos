@@ -130,8 +130,10 @@ class EmployeeClaimTests(APITestCase):
             format='json',
         )
         self.assertEqual(decided.status_code, status.HTTP_200_OK)
-        self.assertEqual(decided.data['status'], 'approved')
-        self.assertEqual(decided.data['approved_by'], self.manager.id)
+        # Manager accept → pending_admin (not yet an expense).
+        self.assertEqual(decided.data['status'], 'pending_admin')
+        self.assertEqual(decided.data['manager_approved_by'], self.manager.id)
+        self.assertIsNone(decided.data.get('approved_by'))
         self.assertEqual(Decimal(decided.data['amount']), Decimal('250.50'))
         self.assertTrue(decided.data['is_claim'])
         self.assertNotIn(OTHER_PHONE, str(decided.data))
@@ -139,14 +141,16 @@ class EmployeeClaimTests(APITestCase):
         decided_log = AuditLog.objects.get(action='expense_claim_decided', object_id=str(claim_id))
         self.assertEqual(filed_log.changes['amount'], '250.50')
         self.assertEqual(filed_log.changes['description'], 'Fare')
-        self.assertEqual(decided_log.changes['status'], 'approved')
+        self.assertEqual(decided_log.changes['status'], 'pending_admin')
         self.assertNotIn(OTHER_PHONE, str(filed_log.changes))
         self.assertNotIn(OTHER_PHONE, str(decided_log.changes))
 
         self._auth(self.admin)
-        blocked = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
-        self.assertEqual(blocked.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertNotIn(OTHER_PHONE, str(blocked.data))
+        final = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
+        self.assertEqual(final.status_code, status.HTTP_200_OK, final.data)
+        self.assertEqual(final.data['status'], 'approved')
+        self.assertEqual(final.data['approved_by'], self.admin.id)
+        self.assertNotIn(OTHER_PHONE, str(final.data))
 
     def test_employee_cannot_decide_and_a_manager_cannot_decide_their_own(self):
         filed = self._claim(self.sales, description='Lunch')
@@ -176,7 +180,7 @@ class EmployeeClaimTests(APITestCase):
             format='json',
         )
         self.assertEqual(allowed.status_code, status.HTTP_200_OK)
-        self.assertEqual(allowed.data['status'], 'approved')
+        self.assertEqual(allowed.data['status'], 'pending_admin')
 
     def test_return_then_the_same_claim_can_be_sent_again(self):
         filed = self._claim(self.sales, description='Glue')
@@ -247,3 +251,81 @@ class EmployeeClaimTests(APITestCase):
         self.assertEqual(rows.count(), 100)
         self.assertEqual(sum(row.amount for row in rows), Decimal('100.00'))
         self.assertTrue(all(row.status == 'pending' for row in rows))
+
+    def test_corrected_manager_accept_does_not_count_until_admin_approves(self):
+        """Corrected: claims enter expenses only after admin/super-admin approve."""
+        from reports.trading_profit import compute_trading_profit
+
+        filed = self._claim(self.sales, amount='40.00', description='Field fare')
+        claim_id = filed.data['id']
+        self._auth(self.manager)
+        mid = self.client.post(
+            f'/api/expenses/{claim_id}/decide-claim/',
+            {'decision': 'approved'},
+            format='json',
+        )
+        self.assertEqual(mid.status_code, status.HTTP_200_OK)
+        self.assertEqual(mid.data['status'], 'pending_admin')
+        claim = Expense.objects.get(pk=claim_id)
+        self.assertEqual(claim.status, 'pending_admin')
+
+        # Not yet in trading profit (only status=approved counts).
+        summary = compute_trading_profit(start=None, end=None)
+        self.assertEqual(summary['expenses'], 0.0)
+
+        self._auth(self.admin)
+        final = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
+        self.assertEqual(final.status_code, status.HTTP_200_OK, final.data)
+        self.assertEqual(final.data['status'], 'approved')
+        summary2 = compute_trading_profit(start=None, end=None)
+        self.assertEqual(summary2['expenses'], 40.0)
+
+    def test_security_manager_cannot_final_approve_pending_admin_claim(self):
+        filed = self._claim(self.sales, description='Security fare')
+        claim_id = filed.data['id']
+        self._auth(self.manager)
+        self.client.post(
+            f'/api/expenses/{claim_id}/decide-claim/',
+            {'decision': 'approved'},
+            format='json',
+        )
+        blocked = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
+        self.assertEqual(blocked.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Expense.objects.get(pk=claim_id).status, 'pending_admin')
+        self.assertNotIn(OTHER_PHONE, str(blocked.data))
+
+    def test_corrected_admin_cannot_skip_manager_step(self):
+        filed = self._claim(self.sales, description='Skip manager')
+        claim_id = filed.data['id']
+        self._auth(self.admin)
+        blocked = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
+        self.assertEqual(blocked.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Expense.objects.get(pk=claim_id).status, 'pending')
+
+    def test_stress_many_claims_need_admin_after_manager(self):
+        claim_ids = []
+        for i in range(12):
+            filed = self._claim(self.sales, amount='2.00', description=f'Stress fare {i}')
+            self.assertEqual(filed.status_code, status.HTTP_201_CREATED)
+            claim_ids.append(filed.data['id'])
+        self._auth(self.manager)
+        for claim_id in claim_ids:
+            resp = self.client.post(
+                f'/api/expenses/{claim_id}/decide-claim/',
+                {'decision': 'approved'},
+                format='json',
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(resp.data['status'], 'pending_admin')
+        self.assertEqual(
+            Expense.objects.filter(id__in=claim_ids, status='pending_admin').count(),
+            12,
+        )
+        self._auth(self.admin)
+        for claim_id in claim_ids:
+            resp = self.client.post(f'/api/expenses/{claim_id}/approve/', {}, format='json')
+            self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(
+            Expense.objects.filter(id__in=claim_ids, status='approved').count(),
+            12,
+        )

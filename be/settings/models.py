@@ -141,6 +141,8 @@ class ModuleFeature(models.Model):
             ('product_reports', 'Product Reports'),
             ('inventory_reports', 'Inventory Reports'),
             ('financial_reports', 'Financial Reports'),
+            ('trading_profit', 'Trading Profit & COGS'),
+            ('payroll_in_trading_profit', 'Payroll Salaries In Trading Profit'),
         ],
         'accounting': [
             ('chart_of_accounts', 'Chart of Accounts'),

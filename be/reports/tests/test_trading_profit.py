@@ -606,7 +606,8 @@ class TradingProfitAPITests(ManagerAPITestCase):
         with CaptureQueriesContext(connection) as ctx:
             compute_trading_profit(start=None, end=None)
         # Aggregates only — must not scale with number of sales/expenses.
-        self.assertLessEqual(len(ctx.captured_queries), 12)
+        # Budget includes fixed payroll-feature + locked-run salary lookups.
+        self.assertLessEqual(len(ctx.captured_queries), 22)
 
         # COGS breakdown floor when refunded cost exceeds sold cost
         refund_sale = Sale.objects.get(sale_number='S-TP-Q0')
