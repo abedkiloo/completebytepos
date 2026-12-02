@@ -213,7 +213,8 @@ describe('FieldLoadsPage', () => {
     });
     render(<FieldLoadsPage />);
     await userEvent.click(await screen.findByRole('button', { name: /Asha/ }));
-    expect(screen.getByText(/every product in this sale/i)).toBeInTheDocument();
+    expect(screen.getByText(/Choose the customer first/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Customer first/i).length).toBeGreaterThan(0);
     expect(screen.getByText('Legs')).toBeInTheDocument();
     expect(screen.getByText('Cups')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Debt' })).toBeInTheDocument();

@@ -1060,10 +1060,10 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
 
       {load.status === 'open' && !counting && (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="order-1 space-y-2 lg:order-1">
+          <div className="order-2 space-y-2 lg:order-1">
             <h3 className="text-sm font-semibold">Sell from this load</h3>
             <p className="text-sm text-muted-foreground">
-              Select the goods first. Enter a quantity for every product in this sale. Leave the others blank. These pieces are already on the load.
+              Choose the customer first (checkout panel), then enter quantities for this sale. Leave other products blank. These pieces are already on the load.
             </p>
             {saleRows.map((row) => (
               <div
@@ -1120,22 +1120,10 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
               Return to shop
             </Button>
           </div>
-        <div className="order-2 space-y-3 rounded-lg border border-border bg-card p-3 lg:sticky lg:top-4 lg:order-2">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p className="text-xs text-muted-foreground">Sale total</p>
-              <p className="text-2xl font-semibold tabular-nums">{formatCurrency(total)}</p>
-            </div>
-            <p className="text-right text-xs text-muted-foreground">
-              {chosen.length === 0 ? 'No products yet' : `${chosen.length} in this sale`}
-            </p>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            This does not create a field order and it does not take the units off the shelf again.
-          </p>
+        <div className="order-1 space-y-3 rounded-lg border border-border bg-card p-3 lg:sticky lg:top-4 lg:order-2">
           <div className="space-y-1">
-            <span className="block text-xs text-muted-foreground">
-              {isDebt ? 'Customer (required for debt)' : 'Customer'}
+            <span className="block text-xs font-medium text-foreground">
+              1. {isDebt ? 'Customer (required for debt)' : 'Customer first'}
             </span>
             <CustomerPicker
               selectedCustomer={customer}
@@ -1150,6 +1138,19 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
               }}
             />
           </div>
+          <div className="flex items-end justify-between gap-3 border-t border-border pt-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Sale total</p>
+              <p className="text-2xl font-semibold tabular-nums">{formatCurrency(total)}</p>
+            </div>
+            <p className="text-right text-xs text-muted-foreground">
+              {chosen.length === 0 ? 'No products yet' : `${chosen.length} in this sale`}
+            </p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            2. Set quantities on the left (or below on phone). This does not create a field order
+            and it does not take units off the shelf again.
+          </p>
           <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Payment">
             {[
               ['cash', 'Cash'],
