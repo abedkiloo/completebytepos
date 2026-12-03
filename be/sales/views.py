@@ -255,6 +255,16 @@ class SaleViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             if param in query_params:
                 filters[param] = query_params.get(param)
 
+        # Sales Personnel / Field Sales: never honor a forged cashier_id on list
+        # or history — they only see their own (cashier / served_by) sales.
+        from sales.visibility import user_sees_all_sales
+        if (
+            getattr(self.request, 'user', None) is not None
+            and getattr(self.request.user, 'is_authenticated', False)
+            and not user_sees_all_sales(self.request.user)
+        ):
+            filters.pop('cashier_id', None)
+
         # Draft (holding) sales are hidden from list/history by default, but detail
         # routes such as checkout and cancel-holding must resolve them by pk.
         if getattr(self, 'action', None) in (

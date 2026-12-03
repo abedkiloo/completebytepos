@@ -110,6 +110,40 @@ class SalesVisibilityTest(TestCase):
         self.assertIn(self.sale_a.id, ids)
         self.assertNotIn(self.sale_b.id, ids)
 
+    def test_security_list_ignores_forged_cashier_id_for_sales_agent(self):
+        """Sales agent cannot pull another seller's history via ?cashier_id=."""
+        factory = APIRequestFactory()
+        request = factory.get(
+            '/api/sales/',
+            {'cashier_id': self.sales_b.id, 'status': 'completed'},
+        )
+        force_authenticate(request, user=self.sales_a)
+        response = SaleViewSet.as_view({'get': 'list'})(request)
+        self.assertEqual(response.status_code, 200)
+        rows = response.data.get('results', response.data)
+        ids = {row['id'] for row in rows}
+        self.assertIn(self.sale_a.id, ids)
+        self.assertNotIn(self.sale_b.id, ids)
+
+    def test_corrected_served_by_only_still_visible_to_salesperson(self):
+        """Current/history include sales where the agent is served_by, not cashier."""
+        sale = Sale.objects.create(
+            cashier=self.sales_b,
+            served_by=self.sales_a,
+            subtotal=Decimal('50.00'),
+            total=Decimal('50.00'),
+            amount_paid=Decimal('50.00'),
+            status='completed',
+            payment_method='cash',
+        )
+        factory = RequestFactory()
+        req = factory.get('/api/sales/')
+        req.user = self.sales_a
+        qs = SaleService().build_queryset({}, request=req)
+        ids = set(qs.values_list('id', flat=True))
+        self.assertIn(sale.id, ids)
+        self.assertNotIn(self.sale_b.id, ids)
+
     def test_build_queryset_manager_sees_all_sellers(self):
         factory = RequestFactory()
         req = factory.get('/api/sales/')
