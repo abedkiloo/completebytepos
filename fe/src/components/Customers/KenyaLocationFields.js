@@ -35,7 +35,7 @@ export default function KenyaLocationFields({
   onChange,
   showLocationName = true,
 }) {
-  const { counties, defaults, loading } = useKenyaAdminUnits();
+  const { counties, loading } = useKenyaAdminUnits();
 
   const toOptions = (names) =>
     names.map((name) => ({ value: name, label: name }));
@@ -61,35 +61,44 @@ export default function KenyaLocationFields({
 
   const wardOptions = useMemo(() => toOptions(wardNames), [wardNames]);
 
-  // When units load, coerce invalid selections to defaults / first option (same as app).
+  // Clear invalid non-empty picks after catalog load. Leave blanks blank so
+  // new customers are not silently forced to Landimawe / Starehe / Nairobi.
   useEffect(() => {
     if (loading || countyNames.length === 0) return;
 
-    const county = countyNames.includes(formData.county)
-      ? formData.county
-      : defaults.county && countyNames.includes(defaults.county)
-        ? defaults.county
-        : countyNames[0];
+    const hasAny = Boolean(
+      (formData.county || '').trim() ||
+        (formData.sub_county || '').trim() ||
+        (formData.ward || '').trim()
+    );
+    if (!hasAny) return;
 
-    const subs = kenyaSubCounties(counties, county);
-    const subCounty = subs.includes(formData.sub_county)
-      ? formData.sub_county
-      : defaults.sub_county && subs.includes(defaults.sub_county)
-        ? defaults.sub_county
-        : subs[0] || '';
+    let county = formData.county || '';
+    let subCounty = formData.sub_county || '';
+    let ward = formData.ward || '';
+    let changed = false;
 
-    const wards = kenyaWards(counties, county, subCounty);
-    const ward = wards.includes(formData.ward)
-      ? formData.ward
-      : defaults.ward && wards.includes(defaults.ward)
-        ? defaults.ward
-        : wards[0] || '';
+    if (county && !countyNames.includes(county)) {
+      county = '';
+      subCounty = '';
+      ward = '';
+      changed = true;
+    } else if (county) {
+      const subs = kenyaSubCounties(counties, county);
+      if (subCounty && !subs.includes(subCounty)) {
+        subCounty = '';
+        ward = '';
+        changed = true;
+      } else if (subCounty) {
+        const wards = kenyaWards(counties, county, subCounty);
+        if (ward && !wards.includes(ward)) {
+          ward = '';
+          changed = true;
+        }
+      }
+    }
 
-    if (
-      county !== formData.county ||
-      subCounty !== formData.sub_county ||
-      ward !== formData.ward
-    ) {
+    if (changed) {
       onChange({
         county,
         sub_county: subCounty,

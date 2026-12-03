@@ -58,6 +58,9 @@ import {
   customersShowTaxId,
   customersShowNotes,
   customersShowStatus,
+  customerHasLocationPing,
+  formatCustomerLocationPing,
+  customerMapsUrl,
 } from '../../utils/customerDisplay';
 import {
   getStoredAuth,
@@ -89,6 +92,12 @@ const LOCATION_ISSUE_LABELS = {
   invalid_ward: 'Ward mismatch',
 };
 
+/**
+ * Ward · sub-county · county line for the customers directory.
+ *
+ * @param {object} customer List row from the API.
+ * @returns {string} Empty when admin units are blank.
+ */
 function formatCustomerLocation(customer) {
   const parts = [customer.ward, customer.sub_county, customer.county || customer.city]
     .map((part) => (part || '').trim())
@@ -1050,6 +1059,9 @@ function CustomerRow({
   const showPaymentAction = canRecordWalletPayment && walletDebt > 0;
   const hasRowActions = canEdit || canDelete || showPaymentAction;
   const locationLabel = formatCustomerLocation(customer);
+  const locationPing = formatCustomerLocationPing(customer);
+  const mapsUrl = customerMapsUrl(customer);
+  const hasPing = customerHasLocationPing(customer);
   const locationIssue = customer.location_issue || '';
   const locationInvalid = customer.location_valid === false;
   const issueLabel = LOCATION_ISSUE_LABELS[locationIssue] || (locationInvalid ? 'Fix location' : '');
@@ -1099,8 +1111,8 @@ function CustomerRow({
         </div>
       </td>
       <td className="px-4 py-3 text-muted-foreground">
-        {locationLabel || issueLabel ? (
-          <div className="flex flex-col gap-1">
+        {locationLabel || issueLabel || hasPing ? (
+          <div className="flex flex-col gap-1" data-testid={`customer-location-${customer.id}`}>
             {locationLabel ? (
               <span className="inline-flex items-start gap-1 text-sm text-foreground">
                 <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" />
@@ -1109,6 +1121,27 @@ function CustomerRow({
             ) : (
               <span className="text-muted-foreground">—</span>
             )}
+            {hasPing ? (
+              mapsUrl ? (
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-xs text-primary hover:underline"
+                  data-testid={`customer-coords-${customer.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {locationPing}
+                </a>
+              ) : (
+                <span
+                  className="font-mono text-xs text-muted-foreground"
+                  data-testid={`customer-coords-${customer.id}`}
+                >
+                  {locationPing}
+                </span>
+              )
+            ) : null}
             {issueLabel ? (
               <Badge variant="outline" className="w-fit border-warning/50 text-warning">
                 {issueLabel}

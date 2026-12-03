@@ -129,21 +129,22 @@ class CustomerSerializer(serializers.ModelSerializer):
         has_location = any(str(x).strip() for x in (county_val, sub_val, ward_val))
         location_touched = any(k in attrs for k in ('county', 'sub_county', 'ward', 'city'))
 
-        # Create always gets a valid Kenya location (defaults if omitted / incomplete).
-        # Updates only re-validate when location fields are present or changed.
-        if is_create or has_location or location_touched:
+        # Never silently stamp Nairobi / Starehe / Landimawe — that made every
+        # desk/app create without a deliberate pick look identical in the list.
+        # Blank create keeps empty admin fields; partial/invalid triples fail.
+        if is_create and not has_location and not location_touched:
+            attrs.setdefault('county', '')
+            attrs.setdefault('sub_county', '')
+            attrs.setdefault('ward', '')
+        elif is_create or has_location or location_touched:
             location = validate_admin_location(
                 county_val,
                 sub_val,
                 ward_val,
-                apply_defaults=is_create,
+                apply_defaults=False,
             )
             if isinstance(location, dict):
-                # Never block create on location — fall back to Nairobi defaults.
-                if is_create:
-                    location = validate_admin_location('', '', '', apply_defaults=True)
-                else:
-                    raise serializers.ValidationError(location)
+                raise serializers.ValidationError(location)
             attrs['county'], attrs['sub_county'], attrs['ward'] = location
             attrs['city'] = location[0]
 

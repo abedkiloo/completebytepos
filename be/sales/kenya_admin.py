@@ -133,10 +133,24 @@ def validate_admin_location(
     apply_defaults: bool = False,
 ) -> tuple[str, str, str] | dict[str, str]:
     """
-    Return canonical (county, sub_county, ward) or field errors dict.
+    Return canonical (county, sub_county, ward) or a field-errors dict.
 
-    When apply_defaults=True (customer create), incomplete or mismatched
-    values are repaired instead of rejecting the request.
+    Args:
+        county: County name; blank when unset (0–100 chars typical).
+        sub_county: Sub-county under ``county``.
+        ward: Ward under ``sub_county``.
+        apply_defaults: When True, repair blanks/mismatches via
+            ``apply_location_defaults`` (catalog helpers / legacy callers).
+            Customer create/update serializers pass False so we never invent
+            Nairobi/Starehe/Landimawe for every desk or app save.
+
+    Returns:
+        ``(county, sub_county, ward)`` when valid (or repaired), else a dict
+        of field → message (at most one message per of the three fields).
+
+    Raises:
+        Does not raise; invalid input becomes an errors dict when
+        ``apply_defaults`` is False.
     """
     if apply_defaults:
         return apply_location_defaults(county, sub_county, ward)

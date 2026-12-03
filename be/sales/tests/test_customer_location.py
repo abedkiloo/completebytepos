@@ -14,7 +14,7 @@ from utils.tests.api_test_base import SuperAdminAPITestCase
 
 class CustomerLocationPingTests(SuperAdminAPITestCase):
     def test_create_without_location_still_allowed_for_desk(self):
-        """Web/desk create must not force GPS — location is an app field flow."""
+        """Web/desk create must not force GPS or invent Landimawe admin units."""
         response = self.client.post(
             '/api/sales/customers/',
             {'gender': 'female', 'name': 'Desk Duka', 'customer_type': 'business', 'phone': '0712345678'},
@@ -22,7 +22,8 @@ class CustomerLocationPingTests(SuperAdminAPITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertIsNone(response.data.get('latitude'))
-        self.assertEqual(response.data.get('county'), 'Nairobi')
+        self.assertEqual(response.data.get('county') or '', '')
+        self.assertEqual(response.data.get('ward') or '', '')
 
     @patch('messaging.customer_notify.dispatch_outbox')
     def test_create_with_location_saves_default_site(self, _dispatch):

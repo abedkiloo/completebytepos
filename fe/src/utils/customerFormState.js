@@ -20,10 +20,11 @@ export const EMPTY_CUSTOMER_FORM = {
   email: '',
   phone: '',
   address: '',
-  city: KENYA_LOCATION_DEFAULTS.county,
-  county: KENYA_LOCATION_DEFAULTS.county,
-  sub_county: KENYA_LOCATION_DEFAULTS.sub_county,
-  ward: KENYA_LOCATION_DEFAULTS.ward,
+  // Blank until the user picks — do not pre-fill Landimawe/Starehe/Nairobi.
+  city: '',
+  county: '',
+  sub_county: '',
+  ward: '',
   country: 'Kenya',
   tax_id: '',
   notes: '',
@@ -58,9 +59,10 @@ export function customerFormFromRecord(customer) {
     phone: customer.phone || '',
     address: customer.address || '',
     city: customer.city || customer.county || '',
-    county: customer.county || customer.city || KENYA_LOCATION_DEFAULTS.county,
-    sub_county: customer.sub_county || KENYA_LOCATION_DEFAULTS.sub_county,
-    ward: customer.ward || KENYA_LOCATION_DEFAULTS.ward,
+    // Keep blanks blank on edit so save does not invent Landimawe.
+    county: customer.county || customer.city || '',
+    sub_county: customer.sub_county || '',
+    ward: customer.ward || '',
     country: customer.country || 'Kenya',
     tax_id: customer.tax_id || '',
     notes: customer.notes || '',
@@ -106,6 +108,13 @@ export function customerSavePayload(formData) {
   };
 }
 
+/**
+ * Client-side customer create/edit checks before calling the API.
+ *
+ * @param {object} formData Editor state (name, phone, Kenya admin, etc.).
+ * @param {{ requireGender?: boolean }} [options]
+ * @returns {Record<string, string>} Field → message; empty object when valid.
+ */
 export function validateCustomerForm(formData, { requireGender = false } = {}) {
   const errors = {};
   const nameErr = personNameMessage(formData.name, {
@@ -126,6 +135,16 @@ export function validateCustomerForm(formData, { requireGender = false } = {}) {
 
   const phoneErr = phoneMessage(formData.phone);
   if (phoneErr) errors.phone = phoneErr;
+
+  if (!String(formData.county || '').trim()) {
+    errors.county = 'Select a county.';
+  }
+  if (!String(formData.sub_county || '').trim()) {
+    errors.sub_county = 'Select a sub-county.';
+  }
+  if (!String(formData.ward || '').trim()) {
+    errors.ward = 'Select a ward.';
+  }
 
   return errors;
 }

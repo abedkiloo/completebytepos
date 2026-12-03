@@ -25,14 +25,15 @@ jest.mock('../../hooks/useKenyaAdminUnits', () => ({
 
 jest.mock('../Shared/SearchableSelect', () => ({
   __esModule: true,
-  default: ({ name, value, onChange, options, disabled }) => (
+  default: ({ name, value, onChange, options, disabled, placeholder }) => (
     <select
       aria-label={name}
       data-testid={name}
-      value={value}
+      value={value || ''}
       disabled={disabled}
       onChange={(e) => onChange({ target: { value: e.target.value } })}
     >
+      <option value="">{placeholder || 'Select'}</option>
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>
           {opt.label}
@@ -43,6 +44,25 @@ jest.mock('../Shared/SearchableSelect', () => ({
 }));
 
 describe('KenyaLocationFields', () => {
+  it('does not invent Landimawe when county/sub/ward are blank', () => {
+    const onChange = jest.fn();
+    render(
+      <KenyaLocationFields
+        formData={{
+          county: '',
+          sub_county: '',
+          ward: '',
+          city: '',
+          address: '',
+        }}
+        formErrors={{}}
+        onChange={onChange}
+      />
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('cust-county')).toHaveValue('');
+  });
+
   it('cascades county → sub-county → ward in one patch (same as app)', () => {
     const onChange = jest.fn();
     render(

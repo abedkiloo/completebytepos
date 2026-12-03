@@ -1,4 +1,5 @@
 import {
+  EMPTY_CUSTOMER_FORM,
   customerFormFromRecord,
   customerSavePayload,
   validateCustomerForm,
@@ -11,6 +12,9 @@ describe('customerFormState', () => {
       owner_name: 'Jane',
       phone: '0712345678',
       gender: 'female',
+      county: 'Nairobi',
+      sub_county: 'Kamukunji',
+      ward: 'Pumwani',
       typical_goods: ['cement'],
       latitude: -1.2921,
       longitude: 36.8219,
@@ -19,6 +23,7 @@ describe('customerFormState', () => {
     expect(form.name).toBe('Wambua Hardware');
     expect(form.owner_name).toBe('Jane');
     expect(form.gender).toBe('female');
+    expect(form.ward).toBe('Pumwani');
     expect(form.typical_goods).toEqual(['cement']);
     expect(form.latitude).toBeCloseTo(-1.2921);
     expect(form.longitude).toBeCloseTo(36.8219);
@@ -26,6 +31,33 @@ describe('customerFormState', () => {
     expect(customerSavePayload(form).gender).toBe('female');
     expect(customerSavePayload(form).latitude).toBeCloseTo(-1.2921);
     expect(customerSavePayload(form).longitude).toBeCloseTo(36.8219);
+  });
+
+  it('corrected: empty form and missing admin fields stay blank (no Landimawe invent)', () => {
+    expect(EMPTY_CUSTOMER_FORM.county).toBe('');
+    expect(EMPTY_CUSTOMER_FORM.ward).toBe('');
+    const form = customerFormFromRecord({
+      name: 'No Admin Duka',
+      phone: '0712000000',
+    });
+    expect(form.county).toBe('');
+    expect(form.sub_county).toBe('');
+    expect(form.ward).toBe('');
+  });
+
+  it('requires county, sub-county, and ward', () => {
+    const errors = validateCustomerForm({ name: 'Wambua Hardware' });
+    expect(errors.county).toBeTruthy();
+    expect(errors.sub_county).toBeTruthy();
+    expect(errors.ward).toBeTruthy();
+    expect(
+      validateCustomerForm({
+        name: 'Wambua Hardware',
+        county: 'Nairobi',
+        sub_county: 'Kamukunji',
+        ward: 'Pumwani',
+      }).county
+    ).toBeFalsy();
   });
 
   it('corrected: save payload can clear a prior GPS pin on edit', () => {
