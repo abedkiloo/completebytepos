@@ -54,10 +54,14 @@ const KIND_OPTIONS = [
   { id: 'sale_payment', name: 'Sale tender' },
 ];
 
-const MPESA_VIA_OPTIONS = [
-  { id: '', name: 'Till or bank' },
-  { id: 'till', name: 'Till only' },
-  { id: 'bank', name: 'Bank only' },
+/** Combined cash / M-Pesa till / M-Pesa bank / bank transfer channel filter. */
+const PAID_VIA_OPTIONS = [
+  { id: '', name: 'All channels' },
+  { id: 'cash', name: 'Cash only' },
+  { id: 'mpesa_till', name: 'M-Pesa till' },
+  { id: 'mpesa_bank', name: 'M-Pesa bank' },
+  { id: 'mpesa', name: 'M-Pesa (till or bank)' },
+  { id: 'bank_transfer', name: 'Bank transfer' },
 ];
 
 const KIND_LABELS = {
@@ -65,6 +69,49 @@ const KIND_LABELS = {
   invoice_payment: 'Invoice payment',
   sale_payment: 'Sale tender',
 };
+
+/**
+ * Map list filters to one Paid-via select value.
+ *
+ * @param {string} method
+ * @param {string} destination
+ * @returns {string}
+ */
+export function paymentsTrailPaidViaValue(method = '', destination = '') {
+  const m = String(method || '').trim().toLowerCase();
+  const d = String(destination || '').trim().toLowerCase();
+  if (m === 'cash') return 'cash';
+  if (m === 'bank_transfer') return 'bank_transfer';
+  if (m === 'mpesa' && d === 'till') return 'mpesa_till';
+  if (m === 'mpesa' && d === 'bank') return 'mpesa_bank';
+  if (m === 'mpesa') return 'mpesa';
+  if (!m && d === 'till') return 'mpesa_till';
+  if (!m && d === 'bank') return 'mpesa_bank';
+  return '';
+}
+
+/**
+ * Expand a Paid-via option into payment_method + mpesa_destination.
+ *
+ * @param {string} channel
+ * @returns {{ method: string, mpesaDestination: string }}
+ */
+export function paymentsTrailPaidViaParts(channel = '') {
+  switch (String(channel || '').trim().toLowerCase()) {
+    case 'cash':
+      return { method: 'cash', mpesaDestination: '' };
+    case 'mpesa_till':
+      return { method: 'mpesa', mpesaDestination: 'till' };
+    case 'mpesa_bank':
+      return { method: 'mpesa', mpesaDestination: 'bank' };
+    case 'mpesa':
+      return { method: 'mpesa', mpesaDestination: '' };
+    case 'bank_transfer':
+      return { method: 'bank_transfer', mpesaDestination: '' };
+    default:
+      return { method: '', mpesaDestination: '' };
+  }
+}
 
 function defaultDateFrom() {
   return paymentsTrailLast30DaysRange().dateFrom;
@@ -134,25 +181,32 @@ export default function PaymentsTrailPage() {
       date_to: dateTo || undefined,
     };
     if (kind && kind !== 'all') params.kind = kind;
-    if (mpesaDestination) {
-      params.mpesa_destination = mpesaDestination;
-      if (!params.kind) params.kind = 'debt_settlement';
-    }
+    // Till/bank applies to debt collections and sale tender — do not force kind.
+    if (mpesaDestination) params.mpesa_destination = mpesaDestination;
     if (method) params.payment_method = method;
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
     return params;
   }, [kind, method, mpesaDestination, dateFrom, dateTo, debouncedSearch]);
 
   /**
-   * Totals ignore the clicked card so every method stays on screen.
+   * Totals ignore the clicked CASH/M-PESA card so every method stays visible.
+   * Till/bank and kind filters still apply.
    *
-   * @returns {object} The same dates, type, till/bank, and search as the list.
+   * @returns {object} Dates, type, till/bank, and search — without payment_method.
    */
   const summaryFilterParams = useCallback(() => {
     const params = trailFilterParams();
     delete params.payment_method;
     return params;
   }, [trailFilterParams]);
+
+  const paidVia = paymentsTrailPaidViaValue(method, mpesaDestination);
+
+  const handlePaidViaChange = (channel) => {
+    const next = paymentsTrailPaidViaParts(channel);
+    setMethod(next.method);
+    setMpesaDestination(next.mpesaDestination);
+  };
 
   const handleExportExcel = async () => {
     if (!canExport || exportBusy) return;
@@ -216,6 +270,7 @@ export default function PaymentsTrailPage() {
     setRangeTotal(null);
   }, [kind, mpesaDestination, dateFrom, dateTo, debouncedSearch]);
 
+  // Method cards keep the same totals strip visible; only reset the page.
   useEffect(() => {
     setPage(1);
   }, [method]);
@@ -274,12 +329,13 @@ export default function PaymentsTrailPage() {
       </div>
 
       <FilterBar>
-        <FilterField label="M-Pesa via">
+        <FilterField label="Paid via">
           <SearchableSelect
-            value={mpesaDestination}
-            onChange={(e) => setMpesaDestination(e.target.value || '')}
-            options={MPESA_VIA_OPTIONS}
-            placeholder="Till or bank"
+            value={paidVia}
+            onChange={(e) => handlePaidViaChange(e.target.value || '')}
+            options={PAID_VIA_OPTIONS}
+            placeholder="All channels"
+            data-testid="payments-trail-paid-via"
           />
         </FilterField>
         <FilterField label="From">
@@ -370,8 +426,11 @@ export default function PaymentsTrailPage() {
                 : ''
             } · tap to see every payment`}
             tone="success"
-            onClick={() => setMethod('')}
-            pressed={method === ''}
+            onClick={() => {
+              setMethod('');
+              setMpesaDestination('');
+            }}
+            pressed={method === '' && mpesaDestination === ''}
             testId="payments-trail-total"
           />
           {(rangeTotal.by_method || []).map((row) => (
@@ -381,10 +440,15 @@ export default function PaymentsTrailPage() {
               label={row.payment_method_label || row.payment_method}
               value={formatCurrency(row.total)}
               subtext={`${row.count} payment${Number(row.count) === 1 ? '' : 's'} · tap to view`}
-              onClick={() => setMethod((current) => (
-                current === row.payment_method ? '' : row.payment_method
-              ))}
-              pressed={method === row.payment_method}
+              onClick={() => {
+                const next =
+                  method === row.payment_method && !mpesaDestination
+                    ? ''
+                    : row.payment_method;
+                setMethod(next);
+                setMpesaDestination('');
+              }}
+              pressed={method === row.payment_method && !mpesaDestination}
               testId={`payments-trail-method-${row.payment_method}`}
             />
           ))}

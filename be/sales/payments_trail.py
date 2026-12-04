@@ -162,6 +162,13 @@ def _collect_index_rows(
     mpesa_destination: str = '',
     payment_method: str = '',
 ) -> List[Dict[str, Any]]:
+    """
+    Build the trail index for the selected kinds and channel filters.
+
+    Till/bank (``mpesa_destination``) applies to debt collections and sale
+    tender that stored a destination. Invoice rows have no till/bank field, so
+    they are omitted when a destination filter is active.
+    """
     index_rows: List[Dict[str, Any]] = []
     if KIND_DEBT_SETTLEMENT in kinds:
         index_rows.extend(
@@ -173,12 +180,19 @@ def _collect_index_rows(
                 mpesa_destination=mpesa_destination,
             )
         )
-    # Till/bank filter only applies to debt settlements with M-Pesa codes.
-    if not mpesa_destination:
-        if KIND_INVOICE_PAYMENT in kinds:
-            index_rows.extend(_invoice_index(day_from, day_to, term, visible_ids))
-        if KIND_SALE_PAYMENT in kinds:
-            index_rows.extend(_sale_tender_index(day_from, day_to, term, visible_ids))
+    if KIND_SALE_PAYMENT in kinds:
+        index_rows.extend(
+            _sale_tender_index(
+                day_from,
+                day_to,
+                term,
+                visible_ids,
+                mpesa_destination=mpesa_destination,
+            )
+        )
+    # Invoices are not till/bank tagged — skip them when filtering by destination.
+    if not mpesa_destination and KIND_INVOICE_PAYMENT in kinds:
+        index_rows.extend(_invoice_index(day_from, day_to, term, visible_ids))
 
     index_rows.sort(
         key=lambda row: (
@@ -217,7 +231,8 @@ def list_payments_trail(
         date_from: Inclusive start day, YYYY-MM-DD, or blank.
         date_to: Inclusive end day, YYYY-MM-DD, or blank.
         search: Optional customer, payer, sale, invoice, or code text.
-        mpesa_destination: Optional ``till`` / ``bank`` filter for debt settlements.
+        mpesa_destination: Optional ``till`` / ``bank`` filter for debt
+            collections and sale tender that stored a destination.
         payment_method: Optional method key, 0–32 characters. Blank keeps
             every method. A key that is not letters, digits, or underscore
             matches nothing.
@@ -462,7 +477,14 @@ def _invoice_index(day_from, day_to, term, visible_ids) -> List[Dict[str, Any]]:
     ]
 
 
-def _sale_tender_index(day_from, day_to, term, visible_ids) -> List[Dict[str, Any]]:
+def _sale_tender_index(
+    day_from,
+    day_to,
+    term,
+    visible_ids,
+    *,
+    mpesa_destination: str = '',
+) -> List[Dict[str, Any]]:
     """Sale checkout tender only — excludes amount_paid bumps from debt settlements."""
     settled_sub = (
         DebtSettlementAllocation.objects.filter(sale_id=OuterRef('pk'))
@@ -495,6 +517,11 @@ def _sale_tender_index(day_from, day_to, term, visible_ids) -> List[Dict[str, An
         qs = qs.filter(occurred_at__date__lte=day_to)
     if visible_ids is not None:
         qs = qs.filter(customer_id__in=list(visible_ids) or [])
+    if mpesa_destination:
+        qs = qs.filter(
+            payment_method='mpesa',
+            mpesa_destination=mpesa_destination,
+        )
     if term:
         qs = qs.filter(
             Q(customer__name__icontains=term)
@@ -509,9 +536,15 @@ def _sale_tender_index(day_from, day_to, term, visible_ids) -> List[Dict[str, An
             'occurred_at': row['occurred_at'] or row['created_at'],
             'tender_amount': row['tender'],
             'payment_method': row.get('payment_method') or '',
+            'mpesa_destination': row.get('mpesa_destination') or '',
         }
         for row in qs.order_by('-occurred_at', '-id').values(
-            'id', 'occurred_at', 'created_at', 'tender', 'payment_method'
+            'id',
+            'occurred_at',
+            'created_at',
+            'tender',
+            'payment_method',
+            'mpesa_destination',
         )[:5000]
     ]
 
@@ -740,6 +773,9 @@ def _serialize_sale_tender(
         tender = sale_checkout_tender_amount(sale)
     else:
         tender = _q(tender_amount)
+    from sales.collection_payer import mpesa_destination_label
+
+    dest = (getattr(sale, 'mpesa_destination', None) or '').strip().lower()
     target = {
         'type': 'sale',
         'sale_id': sale.id,
@@ -758,6 +794,8 @@ def _serialize_sale_tender(
         'payment_method_label': _method_label(method),
         'reference': getattr(sale, 'payment_reference', '') or '',
         'notes': '',
+        'mpesa_destination': dest,
+        'mpesa_destination_label': mpesa_destination_label(dest),
         'customer_id': sale.customer_id,
         'customer_name': customer.name if customer else '',
         'customer_code': (customer.customer_code or '') if customer else '',

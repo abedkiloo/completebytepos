@@ -149,6 +149,148 @@ class PaymentsTrailTests(ManagerAPITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertNotIn('0700111222', response.content.decode())
 
+    def test_cash_till_and_bank_channel_filters(self):
+        """Corrected: Paid via cash / till / bank filters sale tender and collections."""
+        CustomerService().record_wallet_payment(
+            self.customer,
+            Decimal('50.00'),
+            payment_method='cash',
+            user=self.manager_user,
+        )
+        CustomerService().record_wallet_payment(
+            self.customer,
+            Decimal('25.00'),
+            payment_method='mpesa',
+            reference='QHXTILL99',
+            mpesa_destination='till',
+            user=self.manager_user,
+        )
+        CustomerService().record_wallet_payment(
+            self.customer,
+            Decimal('15.00'),
+            payment_method='mpesa',
+            reference='QHXBANK99',
+            mpesa_destination='bank',
+            user=self.manager_user,
+        )
+        till_sale = Sale.objects.create(
+            sale_number='SALE-TILL-CH',
+            status='completed',
+            sale_type='pos',
+            customer=self.customer,
+            subtotal=Decimal('100.00'),
+            total=Decimal('100.00'),
+            amount_paid=Decimal('100.00'),
+            payment_method='mpesa',
+            mpesa_destination='till',
+            payment_reference='SALETILL01',
+            cashier=self.manager_user,
+            occurred_at=timezone.now(),
+        )
+        SaleItem.objects.create(
+            sale=till_sale,
+            product=self.product,
+            quantity=1,
+            unit_price=Decimal('100'),
+            subtotal=Decimal('100'),
+        )
+        bank_sale = Sale.objects.create(
+            sale_number='SALE-BANK-CH',
+            status='completed',
+            sale_type='pos',
+            customer=self.customer,
+            subtotal=Decimal('80.00'),
+            total=Decimal('80.00'),
+            amount_paid=Decimal('80.00'),
+            payment_method='mpesa',
+            mpesa_destination='bank',
+            payment_reference='SALEBANK01',
+            cashier=self.manager_user,
+            occurred_at=timezone.now(),
+        )
+        SaleItem.objects.create(
+            sale=bank_sale,
+            product=self.product,
+            quantity=1,
+            unit_price=Decimal('80'),
+            subtotal=Decimal('80'),
+        )
+        today = timezone.localdate().isoformat()
+        window = {'date_from': today, 'date_to': today, 'user': self.manager_user}
+
+        cash = list_payments_trail(payment_method='cash', **window)
+        self.assertTrue(cash['results'])
+        self.assertTrue(all(row['payment_method'] == 'cash' for row in cash['results']))
+
+        till = list_payments_trail(
+            payment_method='mpesa',
+            mpesa_destination='till',
+            **window,
+        )
+        self.assertTrue(till['results'])
+        self.assertTrue(all(row['payment_method'] == 'mpesa' for row in till['results']))
+        till_keys = {(row['kind'], row['id']) for row in till['results']}
+        self.assertIn(('sale_payment', till_sale.id), till_keys)
+        self.assertNotIn(('sale_payment', bank_sale.id), till_keys)
+        for row in till['results']:
+            self.assertEqual(row.get('mpesa_destination'), 'till')
+
+        bank = list_payments_trail(
+            payment_method='mpesa',
+            mpesa_destination='bank',
+            **window,
+        )
+        self.assertTrue(bank['results'])
+        bank_keys = {(row['kind'], row['id']) for row in bank['results']}
+        self.assertIn(('sale_payment', bank_sale.id), bank_keys)
+        self.assertNotIn(('sale_payment', till_sale.id), bank_keys)
+
+        # Stress: repeated till filters stay stable.
+        for _ in range(40):
+            again = list_payments_trail(
+                payment_method='mpesa',
+                mpesa_destination='till',
+                **window,
+            )
+            self.assertEqual(again['count'], till['count'])
+
+        response = self.client.get(
+            '/api/sales/customers/payments-trail/',
+            {
+                'payment_method': 'mpesa',
+                'mpesa_destination': 'till',
+                'date_from': today,
+                'date_to': today,
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(response.data['results'])
+        self.assertTrue(
+            all(row.get('mpesa_destination') == 'till' for row in response.data['results'])
+        )
+
+        sales_user = User.objects.create_user(username='trail_channel_sales', password='sales123')
+        UserProfile.objects.create(
+            user=sales_user,
+            role='cashier',
+            custom_role=Role.objects.get(name=ROLE_SALES),
+            is_active=True,
+        )
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(sales_user).access_token}'
+        )
+        denied = self.client.get(
+            '/api/sales/customers/payments-trail/',
+            {
+                'payment_method': 'mpesa',
+                'mpesa_destination': 'till',
+                'date_from': today,
+                'date_to': today,
+            },
+        )
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertNotIn('QHXTILL99', denied.content.decode())
+
     def test_a_method_card_filters_each_payment_type(self):
         CustomerService().record_wallet_payment(
             self.customer,

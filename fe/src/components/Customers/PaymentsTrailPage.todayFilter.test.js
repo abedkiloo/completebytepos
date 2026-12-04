@@ -97,7 +97,10 @@ import {
   paymentsTrailLast30DaysRange,
   paymentsTrailTodayRange,
 } from '../../utils/debtManagement';
-import PaymentsTrailPage from './PaymentsTrailPage';
+import PaymentsTrailPage, {
+  paymentsTrailPaidViaParts,
+  paymentsTrailPaidViaValue,
+} from './PaymentsTrailPage';
 
 function grantTrailAccess({ canViewTotals = true } = {}) {
   mockGetStoredAuth.mockReturnValue({
@@ -132,11 +135,90 @@ describe('PaymentsTrailPage today filter', () => {
     });
   });
 
+  it('unit: Paid via maps cash, till, bank, and bank transfer', () => {
+    expect(paymentsTrailPaidViaParts('cash')).toEqual({
+      method: 'cash',
+      mpesaDestination: '',
+    });
+    expect(paymentsTrailPaidViaParts('mpesa_till')).toEqual({
+      method: 'mpesa',
+      mpesaDestination: 'till',
+    });
+    expect(paymentsTrailPaidViaParts('mpesa_bank')).toEqual({
+      method: 'mpesa',
+      mpesaDestination: 'bank',
+    });
+    expect(paymentsTrailPaidViaParts('mpesa')).toEqual({
+      method: 'mpesa',
+      mpesaDestination: '',
+    });
+    expect(paymentsTrailPaidViaParts('bank_transfer')).toEqual({
+      method: 'bank_transfer',
+      mpesaDestination: '',
+    });
+    expect(paymentsTrailPaidViaParts('')).toEqual({
+      method: '',
+      mpesaDestination: '',
+    });
+    expect(paymentsTrailPaidViaValue('cash', '')).toBe('cash');
+    expect(paymentsTrailPaidViaValue('mpesa', 'till')).toBe('mpesa_till');
+    expect(paymentsTrailPaidViaValue('mpesa', 'bank')).toBe('mpesa_bank');
+    expect(paymentsTrailPaidViaValue('mpesa', '')).toBe('mpesa');
+    expect(paymentsTrailPaidViaValue('', 'till')).toBe('mpesa_till');
+    expect(paymentsTrailPaidViaValue('bank_transfer', '')).toBe('bank_transfer');
+  });
+
   it('unit: shows Today and Last 30 days quick filters', async () => {
     render(<PaymentsTrailPage />);
     await waitFor(() => expect(customersAPI.paymentsTrail).toHaveBeenCalled());
     expect(screen.getByTestId('payments-trail-today')).toHaveTextContent('Today');
     expect(screen.getByTestId('payments-trail-last-30')).toHaveTextContent('Last 30 days');
+  });
+
+  it('integration: Paid via cash / till / bank send the matching API filters', async () => {
+    render(<PaymentsTrailPage />);
+    await waitFor(() => expect(customersAPI.paymentsTrail).toHaveBeenCalled());
+    const select = screen.getByLabelText('All channels');
+
+    customersAPI.paymentsTrail.mockClear();
+    fireEvent.change(select, { target: { value: 'cash' } });
+    await waitFor(() => {
+      expect(customersAPI.paymentsTrail).toHaveBeenCalledWith(
+        expect.objectContaining({ payment_method: 'cash' })
+      );
+    });
+    expect(customersAPI.paymentsTrail.mock.calls.at(-1)[0].mpesa_destination).toBeUndefined();
+
+    customersAPI.paymentsTrail.mockClear();
+    fireEvent.change(select, { target: { value: 'mpesa_till' } });
+    await waitFor(() => {
+      expect(customersAPI.paymentsTrail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payment_method: 'mpesa',
+          mpesa_destination: 'till',
+        })
+      );
+    });
+    expect(customersAPI.paymentsTrail.mock.calls.at(-1)[0].kind).toBeUndefined();
+
+    customersAPI.paymentsTrail.mockClear();
+    fireEvent.change(select, { target: { value: 'mpesa_bank' } });
+    await waitFor(() => {
+      expect(customersAPI.paymentsTrail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payment_method: 'mpesa',
+          mpesa_destination: 'bank',
+        })
+      );
+    });
+
+    customersAPI.paymentsTrail.mockClear();
+    fireEvent.change(select, { target: { value: 'bank_transfer' } });
+    await waitFor(() => {
+      expect(customersAPI.paymentsTrail).toHaveBeenCalledWith(
+        expect.objectContaining({ payment_method: 'bank_transfer' })
+      );
+    });
   });
 
   it('integration: Today sends date_from and date_to as today', async () => {
