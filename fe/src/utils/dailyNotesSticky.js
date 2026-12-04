@@ -50,6 +50,23 @@ export function noteKindLabel(note) {
   return isStickyNote(note) ? 'Must tick' : 'Note';
 }
 
+/**
+ * One-line preview for note list rows (Apple Notes–style secondary line).
+ *
+ * @param {object|null|undefined} note
+ * @param {number} [maxLen=110]
+ * @returns {string}
+ */
+export function notePreviewText(note, maxLen = 110) {
+  const raw = String(note?.content || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
+  const limit = Number.isFinite(maxLen) && maxLen > 24 ? maxLen : 110;
+  if (raw.length <= limit) return raw;
+  return `${raw.slice(0, limit - 1).trimEnd()}…`;
+}
+
 export function noteBoardColumn(note) {
   // Done always wins — Mark done must land in Past even if a stale
   // board_column / in_progress flag is still on the client payload.

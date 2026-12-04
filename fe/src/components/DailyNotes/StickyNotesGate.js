@@ -13,6 +13,7 @@ import {
   hasInboxNotes,
   isStickyNote,
   noteKindLabel,
+  notePreviewText,
 } from '../../utils/dailyNotesSticky';
 import {
   noticeRequiresDebtCollectionFix,
@@ -169,19 +170,19 @@ export default function StickyNotesGate() {
 
   return (
     <div
-      className="fixed inset-0 z-[3200] flex items-center justify-center overflow-y-auto bg-black/70 p-4"
+      className="notes-gate-overlay"
       data-testid="sticky-notes-gate"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="sticky-notes-gate-title"
     >
-      <div className="my-auto flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-lg border bg-background shadow-xl">
-        <div className="shrink-0 border-b px-4 py-3">
-          <h2 id="sticky-notes-gate-title" className="flex items-center gap-2 text-base font-semibold">
+      <div className="notes-gate-sheet">
+        <div className="notes-gate-header">
+          <h2 id="sticky-notes-gate-title" className="notes-gate-title">
             {stickyBlocking ? (
               <AlertTriangle className="h-4 w-4 text-destructive" />
             ) : (
-              <NotebookPen className="h-4 w-4" />
+              <NotebookPen className="h-4 w-4 text-primary" />
             )}
             {stickyBlocking
               ? returnedSaleOpen
@@ -191,7 +192,7 @@ export default function StickyNotesGate() {
                 : 'Notes that must be ticked'
               : 'Notes for you'}
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
             {stickyBlocking
               ? returnedSaleOpen
                 ? 'Open a sale to edit it. After you send it back, any remaining sales stay here until fixed.'
@@ -199,7 +200,10 @@ export default function StickyNotesGate() {
               : 'Tap a note to read it. Mark done when finished, or continue.'}
           </p>
         </div>
-        <ul className="min-h-0 flex-1 divide-y overflow-y-auto" data-testid="sticky-notes-gate-list">
+        <ul
+          className="min-h-0 flex-1 overflow-y-auto"
+          data-testid="sticky-notes-gate-list"
+        >
           {notes.map((note) => {
             const saleFix = noticeRequiresSaleFix(note);
             const collectionFix = noticeRequiresDebtCollectionFix(note);
@@ -207,26 +211,36 @@ export default function StickyNotesGate() {
             const expanded = expandedIds.includes(note.id);
             const title = note.title || noteKindLabel(note);
             const carried = carriedOverLabel(note);
+            const preview = notePreviewText(note, 90);
             return (
-              <li key={note.id} className="px-3 py-2" data-testid={`sticky-note-strip-${note.id}`}>
+              <li
+                key={note.id}
+                className="notes-gate-row"
+                data-testid={`sticky-note-strip-${note.id}`}
+              >
                 <div className="flex items-start gap-2">
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-w-0 flex-1 items-start gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => toggleExpanded(note.id)}
                     aria-expanded={expanded}
                     data-testid={`sticky-note-expand-${note.id}`}
                   >
                     <ChevronDown
                       className={cn(
-                        'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                        'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
                         expanded ? 'rotate-0' : '-rotate-90',
                       )}
                       aria-hidden
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium leading-snug">{title}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <p className="truncate text-[0.95rem] font-semibold leading-snug">
+                        {title}
+                      </p>
+                      {!expanded && preview ? (
+                        <p className="notes-card-preview">{preview}</p>
+                      ) : null}
+                      <div className="notes-card-meta">
                         {editFix ? (
                           <Badge variant="destructive" className="text-[10px]">
                             {collectionFix ? 'Fix collection' : 'Fix sale'}
@@ -241,13 +255,9 @@ export default function StickyNotesGate() {
                           </Badge>
                         )}
                         {note.author_name ? (
-                          <span className="text-[11px] text-muted-foreground">
-                            from {note.author_name}
-                          </span>
+                          <span>from {note.author_name}</span>
                         ) : null}
-                        {carried ? (
-                          <span className="text-[11px] text-muted-foreground">{carried}</span>
-                        ) : null}
+                        {carried ? <span>{carried}</span> : null}
                       </div>
                     </div>
                   </button>
@@ -258,7 +268,7 @@ export default function StickyNotesGate() {
 
                 {expanded ? (
                   <div
-                    className="mt-2 space-y-2 rounded-md border bg-muted/20 px-3 py-2"
+                    className="notes-card-body mt-2 rounded-xl border border-border/70 bg-muted/15"
                     data-testid={`sticky-note-body-${note.id}`}
                   >
                     <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
@@ -326,7 +336,7 @@ export default function StickyNotesGate() {
             );
           })}
         </ul>
-        <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-border/70 px-5 py-4">
           <Button type="button" variant="outline" className="w-full" onClick={loadBlocking}>
             Refresh
           </Button>

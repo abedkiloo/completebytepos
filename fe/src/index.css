@@ -255,6 +255,197 @@
   .dialog-form-scroll::-webkit-scrollbar-track {
     @apply bg-transparent;
   }
+
+  /*
+   * Daily Notes — paper-first shell (Apple Notes / Craft restraint).
+   * Cool navy paper wash (not cream/terracotta). Gold rail = sticky.
+   */
+  .notes-paper-shell {
+    position: relative;
+    isolation: isolate;
+    border-radius: calc(var(--radius) - 2px);
+    border: 1px solid hsl(var(--border) / 0.85);
+    background:
+      linear-gradient(
+        165deg,
+        hsl(210 45% 99%) 0%,
+        hsl(214 40% 97%) 42%,
+        hsl(214 33% 95%) 100%
+      );
+    box-shadow:
+      0 1px 0 hsl(0 0% 100% / 0.7) inset,
+      0 18px 40px -28px hsl(var(--primary) / 0.28);
+    overflow: hidden;
+  }
+
+  .notes-paper-shell::before {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    opacity: 0.35;
+    background-image: radial-gradient(
+      hsl(var(--primary) / 0.07) 0.7px,
+      transparent 0.7px
+    );
+    background-size: 14px 14px;
+  }
+
+  .notes-paper-shell > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .notes-toolbar {
+    @apply flex flex-col gap-3 rounded-[calc(var(--radius)-4px)] border border-border/80 bg-card/80 p-3.5 shadow-sm backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-end;
+  }
+
+  .notes-section-label {
+    @apply flex items-center gap-2 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  .notes-board {
+    @apply grid grid-cols-1 gap-3 md:grid-cols-3;
+  }
+
+  .notes-board-column {
+    @apply flex min-h-[15rem] flex-col rounded-2xl p-2.5;
+    background:
+      linear-gradient(
+        180deg,
+        hsl(var(--card) / 0.55) 0%,
+        hsl(var(--muted) / 0.55) 100%
+      );
+    border: 1px solid hsl(var(--border) / 0.7);
+    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.55);
+  }
+
+  .notes-board-column-title {
+    @apply text-[0.8rem] font-semibold tracking-wide text-foreground;
+  }
+
+  .notes-board-column-count {
+    @apply rounded-full bg-background/90 px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums text-muted-foreground;
+    box-shadow: 0 0 0 1px hsl(var(--border) / 0.8);
+  }
+
+  .notes-board-empty {
+    @apply rounded-xl border border-dashed border-border/70 px-3 py-8 text-center text-xs text-muted-foreground;
+    background: hsl(var(--card) / 0.35);
+  }
+
+  .notes-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 0.9rem;
+    border: 1px solid hsl(var(--border) / 0.9);
+    background: hsl(var(--card));
+    box-shadow:
+      0 1px 0 hsl(0 0% 100% / 0.8) inset,
+      0 10px 24px -18px hsl(var(--primary) / 0.35);
+    transition:
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms ease,
+      border-color 180ms ease;
+  }
+
+  .notes-card:hover {
+    transform: translateY(-1px);
+    border-color: hsl(var(--primary) / 0.22);
+    box-shadow:
+      0 1px 0 hsl(0 0% 100% / 0.9) inset,
+      0 16px 32px -18px hsl(var(--primary) / 0.4);
+  }
+
+  .notes-card.is-sticky {
+    border-color: hsl(var(--secondary) / 0.45);
+  }
+
+  .notes-card-rail {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: hsl(var(--primary) / 0.35);
+  }
+
+  .notes-card.is-sticky .notes-card-rail {
+    background: hsl(var(--secondary));
+  }
+
+  .notes-card-title {
+    @apply truncate text-[0.95rem] font-semibold leading-snug text-foreground;
+  }
+
+  .notes-card-preview {
+    @apply mt-0.5 line-clamp-2 text-[0.8rem] leading-relaxed text-muted-foreground;
+  }
+
+  .notes-card-meta {
+    @apply mt-1.5 flex flex-wrap items-center gap-1 text-[0.7rem] text-muted-foreground;
+  }
+
+  .notes-card-body {
+    @apply space-y-2.5 border-t border-border/70 px-3 py-3;
+    animation: notesExpandIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .notes-task-list {
+    @apply overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-sm;
+  }
+
+  .notes-task-row {
+    @apply flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between;
+    border-bottom: 1px solid hsl(var(--border) / 0.7);
+  }
+
+  .notes-task-row:last-child {
+    border-bottom: 0;
+  }
+
+  .notes-gate-overlay {
+    @apply fixed inset-0 z-[3200] flex items-center justify-center overflow-y-auto p-4;
+    background:
+      radial-gradient(ellipse 70% 50% at 50% 20%, hsl(var(--primary) / 0.22), transparent 60%),
+      hsl(214 54% 8% / 0.72);
+    animation: notesGateFadeIn 220ms ease-out;
+  }
+
+  .notes-gate-sheet {
+    @apply my-auto flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden;
+    border-radius: calc(var(--radius) - 2px);
+    border: 1px solid hsl(var(--border) / 0.9);
+    background:
+      linear-gradient(
+        180deg,
+        hsl(210 45% 99%) 0%,
+        hsl(var(--card)) 55%,
+        hsl(214 33% 97%) 100%
+      );
+    box-shadow:
+      0 1px 0 hsl(0 0% 100% / 0.85) inset,
+      0 28px 60px -24px hsl(214 54% 8% / 0.55);
+    animation: notesGateRise 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .notes-gate-header {
+    @apply shrink-0 border-b border-border/70 px-5 py-4;
+  }
+
+  .notes-gate-title {
+    @apply flex items-center gap-2 text-[1.05rem] font-semibold tracking-tight text-foreground;
+  }
+
+  .notes-gate-row {
+    @apply px-4 py-3;
+    border-bottom: 1px solid hsl(var(--border) / 0.65);
+  }
+
+  .notes-gate-row:last-child {
+    border-bottom: 0;
+  }
 }
 
 @keyframes slideInOverlayFadeIn {
@@ -265,6 +456,33 @@
 @keyframes slideInFromRight {
   from { transform: translateX(100%); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes notesGateFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes notesGateRise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes notesExpandIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (max-width: 1024px) {

@@ -7,6 +7,7 @@ import {
   canToggleDailyNote,
   isStickyNote,
   noteKindLabel,
+  notePreviewText,
   notesForBoardColumn,
 } from '../../utils/dailyNotesSticky';
 import {
@@ -52,31 +53,22 @@ export default function DailyNotesBoard({
   };
 
   return (
-    <div
-      className="grid grid-cols-1 gap-3 md:grid-cols-3"
-      data-testid="daily-notes-board"
-    >
+    <div className="notes-board" data-testid="daily-notes-board">
       {NOTE_BOARD_COLUMNS.map((column) => {
         const cards = notesForBoardColumn(notes, column.id);
         return (
           <section
             key={column.id}
-            className="flex min-h-[14rem] flex-col rounded-xl bg-muted/50 p-2"
+            className="notes-board-column"
             data-testid={`daily-notes-column-${column.id}`}
           >
-            <header className="mb-2 flex items-center justify-between px-1 py-1">
-              <h3 className="text-sm font-semibold tracking-wide text-foreground">
-                {column.title}
-              </h3>
-              <span className="rounded-full bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                {cards.length}
-              </span>
+            <header className="mb-2.5 flex items-center justify-between px-1.5 py-1">
+              <h3 className="notes-board-column-title">{column.title}</h3>
+              <span className="notes-board-column-count">{cards.length}</span>
             </header>
-            <ul className="flex min-h-0 flex-1 flex-col gap-2">
+            <ul className="flex min-h-0 flex-1 flex-col gap-2.5">
               {cards.length === 0 ? (
-                <li className="rounded-lg border border-dashed border-border/80 px-3 py-6 text-center text-xs text-muted-foreground">
-                  No notes here
-                </li>
+                <li className="notes-board-empty">No notes here</li>
               ) : (
                 cards.map((note) => {
                   const expanded = expandedIds.includes(note.id);
@@ -87,25 +79,31 @@ export default function DailyNotesBoard({
                     true,
                   );
                   const prio = priorityMeta(note.priority);
+                  const preview = notePreviewText(note);
+                  const sticky = isStickyNote(note);
                   return (
                     <li
                       key={note.id}
-                      className="overflow-hidden rounded-lg border bg-background shadow-sm"
+                      className={cn('notes-card', sticky && 'is-sticky')}
                       data-testid={`daily-note-strip-${note.id}`}
                     >
+                      <span className="notes-card-rail" aria-hidden />
                       {showPriority ? (
-                        <div className={cn('h-1 w-full', prio.barClassName)} aria-hidden />
+                        <div
+                          className={cn('h-0.5 w-full', prio.barClassName)}
+                          aria-hidden
+                        />
                       ) : null}
                       <button
                         type="button"
-                        className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex w-full items-start gap-2 px-3.5 py-3 pl-4 text-left hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => toggleExpanded(note.id)}
                         aria-expanded={expanded}
                         data-testid={`daily-note-expand-${note.id}`}
                       >
                         <ChevronDown
                           className={cn(
-                            'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                            'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
                             expanded ? 'rotate-0' : '-rotate-90',
                           )}
                           aria-hidden
@@ -113,24 +111,34 @@ export default function DailyNotesBoard({
                         <div className="min-w-0 flex-1">
                           <p
                             className={cn(
-                              'truncate text-sm font-semibold',
+                              'notes-card-title',
                               note.is_done && 'text-muted-foreground line-through',
                             )}
                           >
                             {note.title || 'Untitled note'}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {!expanded && preview ? (
+                            <p className="notes-card-preview">{preview}</p>
+                          ) : null}
+                          <div className="notes-card-meta">
                             {showPriority ? (
                               <PriorityBadge priority={note.priority} />
                             ) : null}
-                            <Badge variant={isStickyNote(note) ? 'destructive' : 'secondary'}>
+                            <Badge
+                              variant="secondary"
+                              className={cn(
+                                'text-[10px]',
+                                sticky &&
+                                  'border-secondary/50 bg-secondary/15 text-secondary-foreground',
+                              )}
+                            >
                               {noteKindLabel(note)}
                             </Badge>
                             {viewAll &&
                             (note.author_name ||
                               note.assigned_to_name ||
                               note.assigned_role_name) ? (
-                              <span className="text-xs text-muted-foreground">
+                              <span>
                                 {note.assigned_to_name || note.assigned_role_name
                                   ? `For ${note.assigned_to_name || note.assigned_role_name}`
                                   : note.author_name}
@@ -139,6 +147,7 @@ export default function DailyNotesBoard({
                             {carried ? (
                               <Badge
                                 variant="outline"
+                                className="text-[10px]"
                                 data-testid={`note-carried-over-${note.id}`}
                               >
                                 {carried}
@@ -148,6 +157,7 @@ export default function DailyNotesBoard({
                             note.reviews.some((row) => row.status === 'pending') ? (
                               <Badge
                                 variant="outline"
+                                className="text-[10px]"
                                 data-testid={`note-review-waiting-${note.id}`}
                               >
                                 Needs review
@@ -158,6 +168,7 @@ export default function DailyNotesBoard({
                             note.reviews.every((row) => row.status === 'reviewed') ? (
                               <Badge
                                 variant="outline"
+                                className="text-[10px]"
                                 data-testid={`note-review-done-${note.id}`}
                               >
                                 Reviewed
@@ -167,6 +178,7 @@ export default function DailyNotesBoard({
                             note.checklist_items.length > 0 ? (
                               <Badge
                                 variant="outline"
+                                className="text-[10px]"
                                 data-testid={`note-checklist-count-${note.id}`}
                               >
                                 {
@@ -181,7 +193,7 @@ export default function DailyNotesBoard({
                       </button>
 
                       {expanded ? (
-                        <div className="space-y-2 border-t px-3 py-2.5">
+                        <div className="notes-card-body">
                           <p
                             data-testid={`daily-note-content-${note.id}`}
                             className={cn(

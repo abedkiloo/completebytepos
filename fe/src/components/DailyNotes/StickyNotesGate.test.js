@@ -88,11 +88,14 @@ describe('StickyNotesGate', () => {
     expect(await screen.findByTestId('sticky-notes-gate')).toBeInTheDocument();
     expect(screen.getByText('Till variance')).toBeInTheDocument();
     expect(screen.getByText(/Carried over 3 days/)).toBeInTheDocument();
-    expect(screen.queryByText(/Explain the short/)).not.toBeInTheDocument();
+    // Collapsed rows show a one-line preview (paper-notes list pattern).
+    expect(screen.getByText(/Explain the short/)).toBeInTheDocument();
     expect(screen.queryByTestId('sticky-note-tick-5')).not.toBeInTheDocument();
 
     await expandNote(5);
-    expect(screen.getByText(/Explain the short/)).toBeInTheDocument();
+    expect(screen.getByTestId('sticky-note-body-5')).toHaveTextContent(
+      /Explain the short/
+    );
     fireEvent.click(screen.getByTestId('sticky-note-tick-5'));
     expect(dailyNotesAPI.toggleDone).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('sticky-note-tick-confirm-5'));
@@ -163,10 +166,12 @@ describe('StickyNotesGate', () => {
     render(<StickyNotesGate />);
     expect(await screen.findByTestId('sticky-notes-gate')).toBeInTheDocument();
     expect(screen.getByText('Restock sugar')).toBeInTheDocument();
-    expect(screen.queryByText(/fill the shelf/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/fill the shelf/i)).toBeInTheDocument();
 
     await expandNote(11);
-    expect(screen.getByText(/fill the shelf/i)).toBeInTheDocument();
+    expect(screen.getByTestId('sticky-note-body-11')).toHaveTextContent(
+      /fill the shelf/i
+    );
     fireEvent.click(screen.getByTestId('sticky-notes-continue'));
     expect(screen.queryByTestId('sticky-notes-gate')).not.toBeInTheDocument();
   });

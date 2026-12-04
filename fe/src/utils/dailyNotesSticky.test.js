@@ -11,6 +11,7 @@ import {
   NOTE_BOARD_COLUMNS,
   noteBoardColumn,
   noteKindLabel,
+  notePreviewText,
   notesForBoardColumn,
   sortDailyNotes,
   unresolvedInboxNotes,
@@ -82,6 +83,11 @@ describe('dailyNotesSticky', () => {
         content: 'source: pending_change\nid: 18',
       })
     ).toBe('Fix collection');
+    expect(notePreviewText({ content: '  Line one\n\nLine two  ' })).toBe(
+      'Line one Line two'
+    );
+    expect(notePreviewText({ content: 'x'.repeat(130) }).endsWith('…')).toBe(true);
+    expect(notePreviewText(null)).toBe('');
     expect(isNoteAuthor(stickyOpen, 10)).toBe(true);
     expect(isNoteAssignee(stickyOpen, 20)).toBe(true);
     expect(canToggleDailyNote(null, 10)).toBe(false);

@@ -43,6 +43,8 @@ describe('DailyNoteForm', () => {
         title: '',
         content: 'Counted drawer',
         is_sticky: false,
+        priority: 'medium',
+        checklist_items: [],
       }),
     );
     expect(onSave).toHaveBeenCalled();

@@ -398,7 +398,7 @@ const DailyNotes = () => {
         </div>
       </PageHeader>
 
-      <div className="mb-4 flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="notes-toolbar mb-4">
         <div className="form-group flex-1">
           <label className="mb-1 flex items-center gap-2 text-sm font-medium">
             <Calendar className="h-4 w-4" />
@@ -481,11 +481,11 @@ const DailyNotes = () => {
           }
         />
       ) : (
-        <div className="space-y-8">
+        <div className="notes-paper-shell space-y-8 p-4 sm:p-5">
           <section>
               <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                  <CheckSquare className="h-4 w-4" />
+                <h2 className="notes-section-label">
+                  <CheckSquare className="h-3.5 w-3.5" />
                   Tasks
                   {openTaskCount > 0 && (
                     <Badge variant="secondary">{openTaskCount} open</Badge>
@@ -495,12 +495,9 @@ const DailyNotes = () => {
               {tasks.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No tasks for this date.</p>
               ) : (
-                <ul className="divide-y rounded-lg border bg-card">
+                <ul className="notes-task-list">
                   {sortedTasks.map((task) => (
-                    <li
-                      key={task.id}
-                      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
-                    >
+                    <li key={task.id} className="notes-task-row">
                       <div className="flex min-w-0 flex-1 items-start gap-3">
                           {noticeRequiresSaleFix(task) ? null : (
                             <input
@@ -623,8 +620,8 @@ const DailyNotes = () => {
 
           {notes.length > 0 && (
             <section>
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                <NotebookPen className="h-4 w-4" />
+              <h2 className="notes-section-label mb-3">
+                <NotebookPen className="h-3.5 w-3.5" />
                 Notes
               </h2>
               <DailyNotesBoard
