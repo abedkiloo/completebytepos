@@ -235,6 +235,39 @@ class MultipartSaleCreateAPITests(ManagerAPITestCase):
             response.data,
         )
 
+    def test_manager_mobile_mpesa_without_receipt_is_rejected(self):
+        """Corrected + security: managers cannot skip the till/bank screenshot."""
+        response = self.client.post(
+            '/api/sales/',
+            {
+                'items': json.dumps(
+                    [
+                        {
+                            'product_id': self.product.id,
+                            'quantity': 1,
+                            'unit_price': '600.00',
+                        }
+                    ]
+                ),
+                'sale_type': 'pos',
+                'payment_method': 'mpesa',
+                'amount_paid': '600.00',
+                'payment_reference': 'MGRNOSHOT1',
+                'mpesa_destination': 'till',
+                'client_channel': 'mobile',
+                'pos_surface': 'mobile',
+            },
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = str(response.data).lower()
+        self.assertIn('screenshot', body)
+        self.assertEqual(
+            Sale.objects.filter(payment_reference='MGRNOSHOT1').count(),
+            0,
+        )
+        self.assertNotIn('traceback', body)
+
     def test_multipart_invalid_items_json_is_400(self):
         """Security: garbage items must not create a sale or leak internals."""
         receipt = SimpleUploadedFile(

@@ -614,6 +614,8 @@ export default function DailySalesPage() {
               ? `${summary.orders_count} completed · ${summary.shop_orders_count} shop, ${summary.field_orders_count} field (${formatCurrency(summary.field_sales_total)}) · tap to view`
               : `${summary.orders_count} completed orders · tap to view`
           }
+          pressed={paymentStatusTab === 'all'}
+          testId="daily-sales-card-all"
           onClick={() => handleTabChange('all')}
         />
         <SummaryCard
@@ -622,6 +624,8 @@ export default function DailySalesPage() {
           value={formatCurrency(summary.total_paid)}
           subtext={`${summary.paid_orders_count} fully paid orders · tap to view`}
           tone="success"
+          pressed={paymentStatusTab === 'paid'}
+          testId="daily-sales-card-paid"
           onClick={() => handleTabChange('paid')}
         />
         <SummaryCard
@@ -630,6 +634,8 @@ export default function DailySalesPage() {
           value={formatCurrency(summary.total_debt_incurred)}
           subtext={`${summary.debt_orders_count} debt orders (${summary.partial_orders_count} partial) · tap to view`}
           tone={Number(summary.total_debt_incurred) > 0 ? 'destructive' : 'default'}
+          pressed={paymentStatusTab === 'debt'}
+          testId="daily-sales-card-debt"
           onClick={() => handleTabChange('debt')}
         />
         <SummaryCard
@@ -638,6 +644,8 @@ export default function DailySalesPage() {
           value={formatCurrency(summary.total_debt_collected)}
           subtext={`${summary.debt_settlement_count} payment${summary.debt_settlement_count === 1 ? '' : 's'} · tap to see who paid`}
           tone={Number(summary.total_debt_collected) > 0 ? 'success' : 'default'}
+          pressed={paymentStatusTab === 'collected'}
+          testId="daily-sales-card-collected"
           onClick={() => handleTabChange('collected')}
         />
       </div>
@@ -684,6 +692,10 @@ export default function DailySalesPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
           <div className="flex flex-wrap gap-1">
             <Button
+              type="button"
+              role="tab"
+              aria-selected={paymentStatusTab === 'all'}
+              data-testid="daily-sales-tab-all"
               variant={paymentStatusTab === 'all' ? 'default' : 'ghost'}
               size="sm"
               onClick={() => handleTabChange('all')}
@@ -691,6 +703,10 @@ export default function DailySalesPage() {
               All Orders ({summary.orders_count})
             </Button>
             <Button
+              type="button"
+              role="tab"
+              aria-selected={paymentStatusTab === 'paid'}
+              data-testid="daily-sales-tab-paid"
               variant={paymentStatusTab === 'paid' ? 'default' : 'ghost'}
               size="sm"
               onClick={() => handleTabChange('paid')}
@@ -698,6 +714,10 @@ export default function DailySalesPage() {
               Fully Paid ({summary.paid_orders_count})
             </Button>
             <Button
+              type="button"
+              role="tab"
+              aria-selected={paymentStatusTab === 'debt'}
+              data-testid="daily-sales-tab-debt"
               variant={paymentStatusTab === 'debt' ? 'default' : 'ghost'}
               size="sm"
               onClick={() => handleTabChange('debt')}
@@ -705,6 +725,10 @@ export default function DailySalesPage() {
               Taken as Debt ({summary.debt_orders_count})
             </Button>
             <Button
+              type="button"
+              role="tab"
+              aria-selected={paymentStatusTab === 'partial'}
+              data-testid="daily-sales-tab-partial"
               variant={paymentStatusTab === 'partial' ? 'default' : 'ghost'}
               size="sm"
               onClick={() => handleTabChange('partial')}
@@ -712,6 +736,10 @@ export default function DailySalesPage() {
               Partial Only ({summary.partial_orders_count})
             </Button>
             <Button
+              type="button"
+              role="tab"
+              aria-selected={showingCollections}
+              data-testid="daily-sales-tab-collected"
               variant={showingCollections ? 'default' : 'ghost'}
               size="sm"
               onClick={() => handleTabChange('collected')}

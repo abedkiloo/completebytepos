@@ -181,8 +181,14 @@ describe('reportExport', () => {
         date_to: '',
         payment_method: 'cash',
         search: '  ',
+        status: 'voided',
       })
-    ).toEqual({ date_from: '2026-08-01', payment_method: 'cash', search: '  ' });
+    ).toEqual({
+      date_from: '2026-08-01',
+      payment_method: 'cash',
+      search: '  ',
+      status: 'voided',
+    });
     expect(salesHistoryExportParams({ cashier_id: '8' })).toEqual({ cashier_id: '8' });
     expect(salesHistoryExportParams()).toEqual({});
   });

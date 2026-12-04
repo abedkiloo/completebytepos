@@ -93,16 +93,15 @@ export function isSalesPersonnelProfile(profile) {
 }
 
 /**
- * Terminal POS can skip the M-Pesa screenshot unless the seller is Sales Personnel.
+ * M-Pesa/till payment screenshot is required for every checkout role.
  *
- * A missing profile stays required, so an empty login cache does not drop the rule.
+ * Managers, cashiers, and Sales Personnel must attach a till or bank
+ * confirmation screenshot when collecting M-Pesa now.
  *
- * @returns {boolean} True when the screenshot must be attached.
+ * @returns {boolean} Always true.
  */
 export function terminalMpesaScreenshotRequired() {
-  const { profile } = getStoredAuth();
-  if (!profile) return true;
-  return isSalesPersonnelProfile(profile);
+  return true;
 }
 
 export function getStoredAuth() {

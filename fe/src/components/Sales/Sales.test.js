@@ -135,8 +135,48 @@ describe('Sales history export', () => {
     await waitFor(() => {
       expect(reportsAPI.exportFile).toHaveBeenCalledWith(
         'sales-history',
-        { date_from: '2026-08-01' },
+        { date_from: '2026-08-01', status: 'completed' },
         'pdf'
+      );
+    });
+  });
+
+  it('status tabs filter the list and export with the matching status', async () => {
+    render(<Sales />);
+    await waitFor(() => expect(screen.getByText('S-100')).toBeInTheDocument());
+    salesAPI.list.mockClear();
+
+    fireEvent.click(screen.getByTestId('sales-history-tab-pending'));
+    await waitFor(() => {
+      expect(salesAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'pending_approval', page: 1 })
+      );
+    });
+    expect(screen.getByTestId('sales-history-tab-pending')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+
+    fireEvent.click(screen.getByTestId('sales-history-tab-voided'));
+    await waitFor(() => {
+      expect(salesAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'voided' })
+      );
+    });
+
+    fireEvent.click(screen.getByTestId('sales-history-tab-cancelled'));
+    await waitFor(() => {
+      expect(salesAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'cancelled' })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Download Excel/i }));
+    await waitFor(() => {
+      expect(reportsAPI.exportFile).toHaveBeenCalledWith(
+        'sales-history',
+        expect.objectContaining({ status: 'cancelled' }),
+        'xlsx'
       );
     });
   });
@@ -170,7 +210,7 @@ describe('Sales history export', () => {
   it('Today still filters after switching to voided sales', async () => {
     render(<Sales />);
     await waitFor(() => expect(screen.getByText('S-100')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Voided' }));
+    fireEvent.click(screen.getByTestId('sales-history-tab-voided'));
     salesAPI.list.mockClear();
     fireEvent.click(screen.getByTestId('sales-history-today'));
 

@@ -91,7 +91,7 @@ class PaymentDetailUnitTests(SimpleTestCase):
                 optional=False,
             )
 
-    def test_phone_sale_skips_screenshot_unless_the_seller_is_sales_personnel(self):
+    def test_mpesa_screenshot_never_optional_for_manager_or_sales(self):
         from types import SimpleNamespace
 
         from sales.sale_payment_receipt import terminal_mpesa_screenshot_optional
@@ -115,9 +115,13 @@ class PaymentDetailUnitTests(SimpleTestCase):
                 custom_role=SimpleNamespace(name='Sales Personnel'),
             ),
         )
-        self.assertTrue(terminal_mpesa_screenshot_optional(Request(manager, 'mobile')))
+        self.assertFalse(terminal_mpesa_screenshot_optional(Request(manager, 'mobile')))
         self.assertFalse(terminal_mpesa_screenshot_optional(Request(sales, 'mobile')))
+        self.assertFalse(terminal_mpesa_screenshot_optional(Request(manager, 'terminal')))
         self.assertFalse(terminal_mpesa_screenshot_optional(Request(manager, 'shop')))
+        self.assertFalse(terminal_mpesa_screenshot_optional(None))
+        for _ in range(50):
+            self.assertFalse(terminal_mpesa_screenshot_optional(Request(manager, 'mobile')))
 
 
 class PaymentDetailCorrectedFunctionalityTests(SimpleTestCase):

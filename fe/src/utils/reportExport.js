@@ -129,6 +129,7 @@ export function salesHistoryExportParams(filters = {}) {
     payment_method: filters.payment_method,
     search: filters.search,
     cashier_id: filters.cashier_id,
+    status: filters.status,
   });
 }
 

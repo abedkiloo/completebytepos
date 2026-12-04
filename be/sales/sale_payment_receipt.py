@@ -40,26 +40,22 @@ def actor_is_sales_personnel(user) -> bool:
 
 def terminal_mpesa_screenshot_optional(request) -> bool:
     """
-    Terminal POS may skip the M-Pesa screenshot. A sales person may not.
+    Whether a checkout may skip the M-Pesa/till payment screenshot.
+
+    Managers, cashiers, and Sales Personnel must all attach a screenshot when
+    collecting M-Pesa (till or bank) now. ``request`` is accepted for call-site
+    compatibility and is unused.
 
     Args:
-        request: DRF request or None. ``pos_surface`` must be ``terminal``
-            or ``mobile`` (max 16 characters). Any other value stays required.
+        request: DRF request or None. Ignored.
 
     Returns:
-        bool: True for a terminal or phone checkout by someone who is not
-        Sales Personnel. No writes.
+        bool: Always False — the screenshot stays required.
 
     Raises:
         None.
     """
-    if request is None:
-        return False
-    data = getattr(request, 'data', None) or {}
-    surface = str(data.get('pos_surface') or '').strip().lower()[:16]
-    if surface not in ('terminal', 'mobile'):
-        return False
-    return not actor_is_sales_personnel(getattr(request, 'user', None))
+    return False
 
 
 def require_sale_payment_receipt_image(

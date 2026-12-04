@@ -289,7 +289,10 @@ const Sales = () => {
     setPagination(prev => ({ ...prev, page: 1 }));
   };
 
-  const exportParams = salesHistoryExportParams(filters);
+  const exportParams = salesHistoryExportParams({
+    ...filters,
+    ...historyFilterParams(),
+  });
 
   const handlePrintReceipt = () => {
     if (selectedSale) {
@@ -475,7 +478,11 @@ const Sales = () => {
           </Button>
         </PageHeader>
 
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div
+          className="mb-3 flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Sale history status"
+        >
           {[
             { id: 'completed', label: 'Completed' },
             { id: 'pending', label: 'Awaiting approval' },
@@ -485,8 +492,11 @@ const Sales = () => {
             <Button
               key={tab.id}
               type="button"
+              role="tab"
               size="sm"
               variant={historyTab === tab.id ? 'default' : 'outline'}
+              aria-selected={historyTab === tab.id}
+              data-testid={`sales-history-tab-${tab.id}`}
               onClick={() => {
                 setHistoryTab(tab.id);
                 setPagination((prev) => ({ ...prev, page: 1 }));

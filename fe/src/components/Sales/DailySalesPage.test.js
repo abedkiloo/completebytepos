@@ -23,6 +23,7 @@ const mockSetSearchParams = jest.fn((updater) => {
 
 jest.mock('react-router-dom', () => ({
   MemoryRouter: ({ children }) => <>{children}</>,
+  useNavigate: () => jest.fn(),
   useSearchParams: () => [mockSearchParams, mockSetSearchParams],
   Link: ({ to, children, ...props }) => (
     <a href={typeof to === 'string' ? to : '#'} {...props}>
@@ -70,8 +71,10 @@ jest.mock('../../utils/dailySalesAccess', () => ({
 jest.mock('../../utils/saleRefund', () => ({
   userCanRefundSales: () => true,
   userCanRollbackSales: () => false,
+  userCanUnvoidSales: () => false,
   saleIsRefundable: () => true,
   saleIsRollbackable: () => false,
+  saleIsUnvoidable: () => false,
   handleSaleRefundResponse: () => ({ handled: true }),
 }));
 
@@ -109,8 +112,25 @@ jest.mock('lucide-react', () => {
 });
 
 jest.mock('../ui/button', () => ({
-  Button: ({ children, onClick, type = 'button', disabled, title }) => (
-    <button type={type} onClick={onClick} disabled={disabled} title={title}>
+  Button: ({
+    children,
+    onClick,
+    type = 'button',
+    disabled,
+    title,
+    role,
+    'aria-selected': ariaSelected,
+    'data-testid': testId,
+  }) => (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      role={role}
+      aria-selected={ariaSelected}
+      data-testid={testId}
+    >
       {children}
     </button>
   ),
@@ -199,9 +219,14 @@ jest.mock('../page', () => ({
       <p>{description}</p>
     </div>
   ),
-  SummaryCard: ({ label, value, subtext, onClick }) =>
+  SummaryCard: ({ label, value, subtext, onClick, pressed, testId }) =>
     onClick ? (
-      <button type="button" onClick={onClick}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={pressed ? 'true' : 'false'}
+        data-testid={testId}
+      >
         <span>{label}</span>
         <span>{value}</span>
         {subtext && <span>{subtext}</span>}
@@ -441,7 +466,7 @@ describe('DailySalesPage', () => {
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
 
-    fireEvent.click(screen.getByRole('button', { name: /Taken as Debt \(\d+\)/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-tab-debt'));
 
     await waitFor(() => {
       expect(salesAPI.daily).toHaveBeenCalledWith(
@@ -454,21 +479,28 @@ describe('DailySalesPage', () => {
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
 
-    fireEvent.click(screen.getByRole('button', { name: /Paid at Checkout/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-card-paid'));
     await waitFor(() => {
       expect(salesAPI.daily).toHaveBeenLastCalledWith(
         expect.objectContaining({ payment_status: 'paid' })
       );
     });
+    expect(screen.getByTestId('daily-sales-card-paid')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('daily-sales-tab-paid')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: /Total Sales/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-card-all'));
     await waitFor(() => {
       const last = salesAPI.daily.mock.calls.at(-1)[0];
       expect(last.payment_status).toBeUndefined();
     });
 
-    // Card comes before the "Taken as Debt (N)" tab button.
-    fireEvent.click(screen.getAllByRole('button', { name: /Taken as Debt/i })[0]);
+    fireEvent.click(screen.getByTestId('daily-sales-card-debt'));
     await waitFor(() => {
       expect(salesAPI.daily).toHaveBeenLastCalledWith(
         expect.objectContaining({ payment_status: 'debt' })
@@ -541,7 +573,7 @@ describe('DailySalesPage', () => {
   it('filters by Fully Paid tab', async () => {
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
-    fireEvent.click(screen.getByRole('button', { name: /Fully Paid \(\d+\)/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-tab-paid'));
     await waitFor(() => {
       expect(salesAPI.daily).toHaveBeenCalledWith(
         expect.objectContaining({ payment_status: 'paid' })
@@ -604,7 +636,7 @@ describe('DailySalesPage', () => {
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Debt collected/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-tab-collected'));
 
     expect(await screen.findByText('Eve Payer')).toBeInTheDocument();
     expect(screen.getByText(/Amount paid/i)).toBeInTheDocument();
@@ -620,7 +652,7 @@ describe('DailySalesPage', () => {
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
 
-    fireEvent.click(screen.getByRole('button', { name: /Prior Debt Collected/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-card-collected'));
 
     expect(await screen.findByText('Eve Payer')).toBeInTheDocument();
     expect(screen.queryByText('SALE-PAID-01')).not.toBeInTheDocument();
@@ -639,7 +671,7 @@ describe('DailySalesPage', () => {
 
     render(<DailySalesPage />);
     await screen.findByText('SALE-PAID-01');
-    fireEvent.click(screen.getByRole('button', { name: /^Debt collected/i }));
+    fireEvent.click(screen.getByTestId('daily-sales-tab-collected'));
     expect(await screen.findByText(/No collections on this day/i)).toBeInTheDocument();
   });
 });
