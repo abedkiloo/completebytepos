@@ -12,9 +12,10 @@ import {
 import {
   canResubmitRejection,
   isApprovalRejectionNote,
-  noticeRequiresSaleFix,
+  noticeRequiresDebtCollectionFix,
+  noticeRequiresEditFix,
   parseApprovalRejectionNotice,
-  rejectedSaleFixPath,
+  rejectionFixPath,
 } from '../../utils/approvalReturn';
 import { carriedOverLabel } from '../../utils/dailyNotesTasks';
 import { priorityMeta } from '../../utils/dailyNotesPriority';
@@ -245,7 +246,7 @@ export default function DailyNotesBoard({
                           ) : null}
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {noticeRequiresSaleFix(note) ? null : (
+                            {noticeRequiresEditFix(note) ? null : (
                               <label className="flex items-center gap-2 text-sm">
                                 <input
                                   type="checkbox"
@@ -281,7 +282,7 @@ export default function DailyNotesBoard({
                               </Button>
                             ) : null}
                             {isApprovalRejectionNote(note) &&
-                            rejectedSaleFixPath(
+                            rejectionFixPath(
                               parseApprovalRejectionNotice(note.content),
                               note.title
                             ) ? (
@@ -291,7 +292,9 @@ export default function DailyNotesBoard({
                                 data-testid={`daily-note-open-sale-${note.id}`}
                                 onClick={() => onFixSale?.(note)}
                               >
-                                Open sale
+                                {noticeRequiresDebtCollectionFix(note)
+                                  ? 'Fix collection'
+                                  : 'Open sale'}
                               </Button>
                             ) : null}
                           </div>

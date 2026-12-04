@@ -3,7 +3,11 @@
  * Returned-sale notices cannot be ticked — the sale itself must be fixed.
  */
 
-import { noticeRequiresSaleFix } from './approvalReturn';
+import {
+  noticeRequiresDebtCollectionFix,
+  noticeRequiresEditFix,
+  noticeRequiresSaleFix,
+} from './approvalReturn';
 import { sortByPriorityThen } from './dailyNotesPriority';
 
 export function isStickyNote(note) {
@@ -42,6 +46,7 @@ export function canEditDailyNote(note, userId) {
 
 export function noteKindLabel(note) {
   if (noticeRequiresSaleFix(note)) return 'Fix sale';
+  if (noticeRequiresDebtCollectionFix(note)) return 'Fix collection';
   return isStickyNote(note) ? 'Must tick' : 'Note';
 }
 
@@ -77,9 +82,9 @@ export function isNoteAssignee(note, userId) {
   return note.assigned_to === userId || note.assigned_to_id === userId;
 }
 
-/** Assignee, author, or admin (view-all) may tick / untick. Returned sales cannot be ticked. */
+/** Assignee, author, or admin (view-all) may tick / untick. Returned sales/collections cannot. */
 export function canToggleDailyNote(note, userId, viewAll = false) {
-  if (noticeRequiresSaleFix(note)) return false;
+  if (noticeRequiresEditFix(note)) return false;
   if (viewAll) return true;
   return isNoteAuthor(note, userId) || isNoteAssignee(note, userId);
 }

@@ -1,10 +1,14 @@
 import {
   canResubmitRejection,
+  isReturnedDebtCollectionNotice,
   isReturnedSaleNotice,
   isApprovalRejectionNote,
   isApprovalRejectionTask,
+  noticeRequiresDebtCollectionFix,
   parseApprovalRejectionNotice,
+  rejectedDebtCollectionFixPath,
   rejectedSaleFixPath,
+  rejectionFixPath,
   rejectionReturnedMessage,
   resubmitSuccessMessage,
 } from './approvalReturn';
@@ -59,10 +63,28 @@ describe('approvalReturn', () => {
     expect(rejectedSaleFixPath({ source: 'expense', id: 3 })).toBeNull();
   });
 
+  it('routes a returned debt collection to Debt management edit form', () => {
+    const parsed = { source: 'pending_change', id: 18 };
+    const title = 'Approval rejected: debt collection';
+    expect(isReturnedDebtCollectionNotice(parsed, '', title)).toBe(true);
+    expect(canResubmitRejection(parsed, '', title)).toBe(false);
+    expect(rejectedDebtCollectionFixPath(parsed, title)).toBe(
+      '/customers/debt?resubmit=18'
+    );
+    expect(rejectionFixPath(parsed, title)).toBe('/customers/debt?resubmit=18');
+    expect(
+      noticeRequiresDebtCollectionFix({
+        title,
+        content: 'source: pending_change\nid: 18',
+      })
+    ).toBe(true);
+  });
+
   it('describes returning a request to the maker', () => {
     expect(rejectionReturnedMessage('sale_complete')).toMatch(/open that sale/i);
     expect(rejectionReturnedMessage('sale_complete')).toMatch(/Ticking/i);
     expect(rejectionReturnedMessage('sale_backfill')).toMatch(/Record past sale/i);
+    expect(rejectionReturnedMessage('debt_collection')).toMatch(/Debt management/i);
     expect(rejectionReturnedMessage('product_price')).toMatch(/Daily notes/i);
     expect(resubmitSuccessMessage()).toMatch(/Sent back/i);
     expect(resubmitSuccessMessage('expense')).toMatch(/Sent back/i);

@@ -36,6 +36,13 @@ export function isReturnedSaleNotice(parsed, text = '', title = '') {
   );
 }
 
+export function isReturnedDebtCollectionNotice(parsed, text = '', title = '') {
+  if (parsed?.source !== 'pending_change' || !Number.isFinite(parsed?.id)) {
+    return false;
+  }
+  return /debt collection/i.test(String(title || ''));
+}
+
 export function noticeRequiresSaleFix(entry) {
   const text = entry?.content || entry?.description || '';
   return isReturnedSaleNotice(
@@ -43,6 +50,20 @@ export function noticeRequiresSaleFix(entry) {
     text,
     entry?.title
   );
+}
+
+export function noticeRequiresDebtCollectionFix(entry) {
+  const text = entry?.content || entry?.description || '';
+  return isReturnedDebtCollectionNotice(
+    parseApprovalRejectionNotice(text),
+    text,
+    entry?.title
+  );
+}
+
+/** Returned sale or debt collection — must edit the form, not blind-resend. */
+export function noticeRequiresEditFix(entry) {
+  return noticeRequiresSaleFix(entry) || noticeRequiresDebtCollectionFix(entry);
 }
 
 export function rejectedSalePosPath(saleId) {
@@ -61,12 +82,28 @@ export function rejectedSaleFixPath(parsed, title = '') {
   return null;
 }
 
+export function rejectedDebtCollectionFixPath(parsed, title = '') {
+  if (!isReturnedDebtCollectionNotice(parsed, '', title)) return null;
+  return `/customers/debt?resubmit=${parsed.id}`;
+}
+
+/** Prefer sale / past-sale / debt-collection edit routes over blind resubmit. */
+export function rejectionFixPath(parsed, title = '') {
+  return (
+    rejectedSaleFixPath(parsed, title) ||
+    rejectedDebtCollectionFixPath(parsed, title)
+  );
+}
+
 export function rejectionReturnedMessage(actionType) {
   if (actionType === 'sale_complete') {
     return 'Returned to the salesperson. They must open that sale, resolve your comment, then send it back for approval. Ticking the Daily note is not enough.';
   }
   if (actionType === 'sale_backfill') {
     return 'Returned to the requester. They can fix it on Record past sale, and will see a Daily notes task.';
+  }
+  if (actionType === 'debt_collection') {
+    return 'Returned to the requester. They can open Debt management, edit the collection, and send it back for approval.';
   }
   return 'Returned to the requester. They will see a Daily notes task with your reason and can send it back for approval.';
 }
@@ -84,5 +121,6 @@ const RESUBMIT_SOURCES = new Set([
 
 export function canResubmitRejection(parsed, text = '', title = '') {
   if (isReturnedSaleNotice(parsed, text, title)) return false;
+  if (isReturnedDebtCollectionNotice(parsed, text, title)) return false;
   return Boolean(parsed && RESUBMIT_SOURCES.has(parsed.source) && parsed.id);
 }

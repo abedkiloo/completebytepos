@@ -128,7 +128,7 @@ export default function FieldLoadsPage() {
                 key={item.id}
                 type="button"
                 aria-pressed={filter === item.id}
-                className={`rounded-full px-3 py-1 text-sm ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}
+                className={`rounded-full px-3 py-1 text-sm ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
                 onClick={() => showList(item.id)}
               >
                 {item.label}
@@ -217,7 +217,7 @@ function StatusBadge({ status }) {
         ? 'bg-primary/10 text-primary'
         : status === 'open'
           ? 'bg-success/15 text-success'
-          : 'bg-secondary text-secondary-foreground';
+          : 'bg-muted text-foreground';
   return (
     <span
       className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}

@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 /*
- * Omuwenga design cue — trust navy, calm wash, chunked white cards.
+ * Omuwenga design cue — conspicuous navy + gold CTAs, calm muted wash.
  *
- * Psychology: navy = competence without alarm; soft blue reminders nudge
- * without stress; large radius + label/value hierarchy cut cognitive load.
+ * Primary (#0D2C54 navy) and secondary (#C8A058 gold) are unique brand hues
+ * so buttons never look like soft chips. Soft blue fills live on --muted only.
+ * Success stays green for paid/in-stock; destructive red only for void/fail.
  *
  * HSL triplets (no hsl() wrapper) for Tailwind alpha composition.
- * Success stays green for paid/in-stock; destructive red only for void/fail.
  */
 @layer base {
   :root {
@@ -22,16 +22,16 @@
     --popover: 0 0% 100%;
     --popover-foreground: 214 54% 13%;
 
-    --primary: 214 73% 19%;            /* #0D2C54 navy */
+    --primary: 214 73% 19%;            /* #0D2C54 navy — main CTAs */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 214 33% 94%;          /* soft blue fill */
+    --secondary: 38 48% 56%;           /* #C8A058 gold — secondary CTAs */
     --secondary-foreground: 214 73% 19%;
 
-    --muted: 214 33% 94%;
+    --muted: 214 33% 94%;              /* soft blue fill / chips (not a CTA) */
     --muted-foreground: 210 14% 42%;
 
-    --accent: 209 29% 55%;             /* #6B8EAD steel */
+    --accent: 209 40% 42%;             /* deeper steel — clearer hover/icons */
     --accent-foreground: 0 0% 100%;
 
     --reminder: 210 35% 90%;
@@ -100,7 +100,7 @@
         180deg,
         hsl(210 40% 98%) 0%,
         hsl(var(--background)) 45%,
-        hsl(var(--secondary)) 100%
+        hsl(var(--muted)) 100%
       );
   }
 
@@ -340,6 +340,57 @@
     left: 0;
     width: 100%;
   }
+}
+
+/* Legacy form buttons — same conspicuous navy / gold as <Button />. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  border: 1.5px solid transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: hsl(var(--primary) / 0.9);
+}
+
+.btn-secondary {
+  background: hsl(var(--secondary));
+  color: hsl(var(--secondary-foreground));
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: hsl(var(--secondary) / 0.88);
+}
+
+.btn-outline {
+  background: hsl(var(--background));
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 
 /* Notes boxes stay tall and easy to read on every screen. */

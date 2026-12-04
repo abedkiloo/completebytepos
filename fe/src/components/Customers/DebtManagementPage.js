@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Wallet,
   Users,
@@ -15,7 +15,7 @@ import {
   Pencil,
 } from 'lucide-react';
 
-import { customersAPI } from '../../services/api';
+import { customersAPI, pendingChangesAPI } from '../../services/api';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import { toast } from '../../utils/toast';
 import ReceiptImageLink from '../Shared/ReceiptImageLink';
@@ -41,6 +41,7 @@ import {
   settlementReferenceLabel,
 } from '../../utils/debtManagement';
 import { customerDetailPath } from '../../utils/customerDetail';
+import { parseRejectedDebtCollectionChange } from '../../utils/debtCollectionResubmit';
 import ReceiveWalletPaymentDialog from './ReceiveWalletPaymentDialog';
 import CorrectCollectionAmountDialog from './CorrectCollectionAmountDialog';
 import TransferCollectionCustomerDialog from './TransferCollectionCustomerDialog';
@@ -81,6 +82,8 @@ const ORDER_OPTIONS = [
 
 export default function DebtManagementPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resubmitId = searchParams.get('resubmit');
   const { permissions } = getStoredAuth();
   const { settings: customerSettings, loading: settingsLoading } = useModuleSettings('customers');
   const showWallet = customersShowWalletBalance(customerSettings);
@@ -134,11 +137,84 @@ export default function DebtManagementPage() {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(DEFAULT_PAGE_SIZE);
   const [payCustomer, setPayCustomer] = useState(null);
+  const [correction, setCorrection] = useState(null);
+  const [rejectedCollections, setRejectedCollections] = useState([]);
   const [showCollections, setShowCollections] = useState(false);
   const [collectionDate, setCollectionDate] = useState(getTodayDateString);
   const [collections, setCollections] = useState(emptyDebtCollections());
   const [collectionsLoading, setCollectionsLoading] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
+
+  const clearResubmitParam = useCallback(() => {
+    if (!searchParams.has('resubmit')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('resubmit');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const openCorrectionFromChange = useCallback(
+    async (changeOrId) => {
+      try {
+        const change =
+          typeof changeOrId === 'object' && changeOrId
+            ? changeOrId
+            : (await pendingChangesAPI.get(changeOrId)).data;
+        const parsed = parseRejectedDebtCollectionChange(change);
+        if (!parsed.ok) {
+          toast.error(parsed.error);
+          clearResubmitParam();
+          return;
+        }
+        let customer = {
+          id: Number(parsed.customerId) || parsed.customerId,
+          name: parsed.customerName || 'Customer',
+          phone: parsed.prefill.payer_phone || '',
+          wallet_balance: change.original_values?.wallet_balance ?? '0',
+        };
+        try {
+          const custRes = await customersAPI.get(parsed.customerId);
+          customer = {
+            id: custRes.data.id,
+            name: custRes.data.name || customer.name,
+            phone: custRes.data.phone || customer.phone,
+            wallet_balance: custRes.data.wallet_balance,
+          };
+        } catch {
+          /* list/repr is enough to open the form */
+        }
+        setCorrection({
+          customer,
+          resubmitPendingId: parsed.resubmitPendingId,
+          rejectionReason: parsed.rejectionReason,
+          initialValues: parsed.prefill,
+          hasPriorReceipt: parsed.hasPriorReceipt,
+        });
+        setPayCustomer(null);
+      } catch {
+        toast.error('Could not load returned collection');
+        clearResubmitParam();
+      }
+    },
+    [clearResubmitParam]
+  );
+
+  const loadRejectedCollections = useCallback(async () => {
+    if (!canCollect) {
+      setRejectedCollections([]);
+      return;
+    }
+    try {
+      const res = await pendingChangesAPI.mySubmissions({
+        status: 'rejected',
+        action_type: 'debt_collection',
+        page_size: 50,
+      });
+      const rows = res.data?.results || res.data || [];
+      setRejectedCollections(Array.isArray(rows) ? rows : []);
+    } catch {
+      setRejectedCollections([]);
+    }
+  }, [canCollect]);
 
   const loadSummary = useCallback(async () => {
     if (!showWallet) {
@@ -213,18 +289,35 @@ export default function DebtManagementPage() {
   }, [settingsLoading, loadDebtors]);
 
   useEffect(() => {
+    if (settingsLoading) return;
+    loadRejectedCollections();
+  }, [settingsLoading, loadRejectedCollections]);
+
+  useEffect(() => {
     if (settingsLoading || !showCollections) return;
     loadCollections(collectionDate);
   }, [settingsLoading, showCollections, collectionDate, loadCollections]);
 
+  useEffect(() => {
+    if (settingsLoading || !resubmitId || !canCollect) return;
+    openCorrectionFromChange(resubmitId);
+  }, [settingsLoading, resubmitId, canCollect, openCorrectionFromChange]);
+
   const refreshAll = useCallback(async () => {
-    const jobs = [loadSummary(), loadDebtors()];
+    const jobs = [loadSummary(), loadDebtors(), loadRejectedCollections()];
     if (showCollections) {
       jobs.push(loadCollections(collectionDate));
     }
     await Promise.all(jobs);
     dispatchNavBadgesRefresh();
-  }, [loadSummary, loadDebtors, showCollections, collectionDate, loadCollections]);
+  }, [
+    loadSummary,
+    loadDebtors,
+    loadRejectedCollections,
+    showCollections,
+    collectionDate,
+    loadCollections,
+  ]);
 
   const agingCards = useMemo(
     () =>
@@ -314,6 +407,66 @@ export default function DebtManagementPage() {
           }}
         />
       </div>
+
+      {canCollect && rejectedCollections.length > 0 ? (
+        <section
+          className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4"
+          data-testid="returned-debt-collections"
+          aria-labelledby="returned-collections-heading"
+        >
+          <div>
+            <h2 id="returned-collections-heading" className="text-base font-semibold">
+              Collections sent back for correction
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Select a collection to review the previous entry, edit it, and send it back for
+              approval.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {rejectedCollections.map((row) => {
+              const amount =
+                row.apply_payload?.amount || row.proposed_values?.amount || '';
+              const method =
+                row.apply_payload?.payment_method ||
+                row.proposed_values?.payment_method ||
+                '';
+              return (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium">{row.entity_repr || 'Customer'}</p>
+                    <p className="text-muted-foreground">
+                      {[
+                        amount ? formatCurrency(amount) : null,
+                        method ? String(method).toUpperCase() : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Debt collection'}
+                    </p>
+                    {row.rejection_reason ? (
+                      <p className="mt-1 text-destructive">{row.rejection_reason}</p>
+                    ) : null}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setSearchParams({ resubmit: String(row.id) });
+                      openCorrectionFromChange(row);
+                    }}
+                  >
+                    <Pencil className="mr-1 h-3.5 w-3.5" />
+                    Fix &amp; resubmit
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         {agingCards.map((bucket) => (
@@ -669,13 +822,33 @@ export default function DebtManagementPage() {
       )}
 
       <ReceiveWalletPaymentDialog
-        open={Boolean(payCustomer)}
+        open={Boolean(payCustomer) && !correction}
         customer={payCustomer}
         onOpenChange={(open) => {
           if (!open) setPayCustomer(null);
         }}
         onSuccess={() => {
           setPayCustomer(null);
+          refreshAll();
+        }}
+      />
+      <ReceiveWalletPaymentDialog
+        open={Boolean(correction)}
+        customer={correction?.customer}
+        correctionMode
+        resubmitPendingId={correction?.resubmitPendingId}
+        rejectionReason={correction?.rejectionReason || ''}
+        initialValues={correction?.initialValues || null}
+        hasPriorReceipt={Boolean(correction?.hasPriorReceipt)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCorrection(null);
+            clearResubmitParam();
+          }
+        }}
+        onSuccess={() => {
+          setCorrection(null);
+          clearResubmitParam();
           refreshAll();
         }}
       />

@@ -15,9 +15,11 @@ import {
   noteKindLabel,
 } from '../../utils/dailyNotesSticky';
 import {
+  noticeRequiresDebtCollectionFix,
+  noticeRequiresEditFix,
   noticeRequiresSaleFix,
   parseApprovalRejectionNotice,
-  rejectedSaleFixPath,
+  rejectionFixPath,
 } from '../../utils/approvalReturn';
 import { formatDisplayDate, carriedOverLabel } from '../../utils/dailyNotesTasks';
 import { setStickyNotesOverlay } from '../../utils/loginOverlayQueue';
@@ -27,12 +29,12 @@ import {
 import { cn } from '../../lib/cn';
 
 /**
- * Blocking sticky inbox for returned sales and must-tick notes.
+ * Blocking sticky inbox for returned sales/collections and must-tick notes.
  *
- * Returned-sale flow:
- * 1. Open sale → gate hides so Terminal Rectify is editable
- * 2. Submit for approval → sticky for that sale clears on the server
- * 3. Gate reloads; if more returned sales remain, it blocks the app again
+ * Returned-sale / collection flow:
+ * 1. Open sale or Fix collection → gate hides so the edit form is usable
+ * 2. Submit for approval → sticky for that item clears on the server
+ * 3. Gate reloads; remaining returned items stay blocking
  */
 export default function StickyNotesGate() {
   const navigate = useNavigate();
@@ -69,21 +71,27 @@ export default function StickyNotesGate() {
     loadBlocking();
   }, [loadBlocking, user?.id]);
 
-  // Suppress while fixing on Terminal; restore sticky gate only after leaving Terminal.
+  // Suppress while fixing on Terminal or Debt management; restore after leaving.
   useEffect(() => {
-    const onBilling = String(location.pathname || '').startsWith('/pos/billing');
+    const path = String(location.pathname || '');
+    const onBilling = path.startsWith('/pos/billing');
+    const onDebtFix = path.startsWith('/customers/debt');
     const params = new URLSearchParams(location.search || '');
     const openingSale = Boolean(params.get('sale'));
+    const openingCollection = Boolean(params.get('resubmit'));
+    const onFixRoute =
+      (onBilling && (openingSale || suppressForFix)) ||
+      (onDebtFix && (openingCollection || suppressForFix));
 
-    if (onBilling && (openingSale || suppressForFix)) {
+    if (onFixRoute) {
       reachedBillingFixRef.current = true;
-      if (openingSale) {
+      if (openingSale || openingCollection) {
         setSuppressForFix(true);
       }
       return undefined;
     }
 
-    if (reachedBillingFixRef.current && !onBilling) {
+    if (reachedBillingFixRef.current && !onBilling && !onDebtFix) {
       reachedBillingFixRef.current = false;
       setSuppressForFix(false);
       loadBlocking();
@@ -103,7 +111,7 @@ export default function StickyNotesGate() {
   }, [loadBlocking]);
 
   const handleToggle = async (note) => {
-    if (noticeRequiresSaleFix(note) || !canToggleDailyNote(note, user?.id, true)) return;
+    if (noticeRequiresEditFix(note) || !canToggleDailyNote(note, user?.id, true)) return;
     // Require an explicit confirm so expanding / reading a note never marks it done.
     if (confirmTickId !== note.id) {
       setConfirmTickId(note.id);
@@ -123,12 +131,12 @@ export default function StickyNotesGate() {
   };
 
   const handleOpenSale = (note) => {
-    const path = rejectedSaleFixPath(
+    const path = rejectionFixPath(
       parseApprovalRejectionNotice(note.content),
       note.title
     );
     if (!path) {
-      toast.warning('Open POS to update this sale.');
+      toast.warning('Open the form to update this item.');
       return;
     }
     setExpandedIds([]);
@@ -194,6 +202,8 @@ export default function StickyNotesGate() {
         <ul className="min-h-0 flex-1 divide-y overflow-y-auto" data-testid="sticky-notes-gate-list">
           {notes.map((note) => {
             const saleFix = noticeRequiresSaleFix(note);
+            const collectionFix = noticeRequiresDebtCollectionFix(note);
+            const editFix = saleFix || collectionFix;
             const expanded = expandedIds.includes(note.id);
             const title = note.title || noteKindLabel(note);
             const carried = carriedOverLabel(note);
@@ -217,9 +227,9 @@ export default function StickyNotesGate() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium leading-snug">{title}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {saleFix ? (
+                        {editFix ? (
                           <Badge variant="destructive" className="text-[10px]">
-                            Fix sale
+                            {collectionFix ? 'Fix collection' : 'Fix sale'}
                           </Badge>
                         ) : isStickyNote(note) ? (
                           <Badge variant="destructive" className="text-[10px]">
@@ -259,14 +269,14 @@ export default function StickyNotesGate() {
                       {note.author_name ? ` · from ${note.author_name}` : ''}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
-                      {saleFix ? (
+                      {editFix ? (
                         <Button
                           type="button"
                           size="sm"
                           data-testid={`sticky-note-open-sale-${note.id}`}
                           onClick={() => handleOpenSale(note)}
                         >
-                          Open sale
+                          {collectionFix ? 'Fix collection' : 'Open sale'}
                         </Button>
                       ) : confirmTickId === note.id ? (
                         <>

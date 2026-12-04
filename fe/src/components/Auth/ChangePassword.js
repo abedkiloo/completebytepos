@@ -87,7 +87,7 @@ const ChangePassword = () => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-secondary/40 px-4 py-8">
+    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4 py-8">
       <Card className="w-full max-w-md border-border/80 shadow-xl">
         <CardHeader className="space-y-1.5 p-6 pb-4">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">

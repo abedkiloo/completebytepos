@@ -2154,6 +2154,53 @@ class CustomerViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
 
             receipt_image = data.get('receipt_image')
             occurred_at = data.get('occurred_at')
+            resubmit_of = data.get('resubmit_of')
+
+            if resubmit_of is not None:
+                from approvals.models import PendingChange
+                from sales.debt_collection_approval import resubmit_debt_collection
+
+                try:
+                    change = PendingChange.objects.get(pk=int(resubmit_of))
+                except (PendingChange.DoesNotExist, TypeError, ValueError):
+                    return Response(
+                        {'error': 'Returned collection not found.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                receipt_path = ''
+                if receipt_image is not None:
+                    try:
+                        receipt_path = save_pending_debt_receipt_photo(receipt_image)
+                    except ValidationError as exc:
+                        return _validation_response(exc)
+                try:
+                    pending = resubmit_debt_collection(
+                        request,
+                        change,
+                        customer,
+                        amount=data['amount'],
+                        payment_method=data['payment_method'],
+                        reference=data.get('reference', ''),
+                        notes=data.get('notes', ''),
+                        payer_name=data.get('payer_name', ''),
+                        payer_phone=data.get('payer_phone', ''),
+                        mpesa_destination=data.get('mpesa_destination', ''),
+                        occurred_at=occurred_at,
+                        receipt_image_path=receipt_path,
+                    )
+                except ValidationError as exc:
+                    return _validation_response(exc)
+                return Response(
+                    {
+                        'message': (
+                            'Corrected debt collection sent back for manager approval — '
+                            'the customer wallet stays unchanged until it is approved.'
+                        ),
+                        'pending_change': PendingChangeSerializer(pending).data,
+                        'wallet_balance': str(customer.wallet_balance),
+                    },
+                    status=status.HTTP_202_ACCEPTED,
+                )
 
             if not user_can_check(request.user, ACTION_DEBT_COLLECTION):
                 receipt_path = ''

@@ -2,7 +2,7 @@
  * Daily task permission helpers (mirrors backend assignee rules).
  */
 
-import { noticeRequiresSaleFix } from './approvalReturn';
+import { noticeRequiresEditFix } from './approvalReturn';
 
 export function isTaskAuthor(task, userId) {
   if (!task || userId == null) return false;
@@ -14,9 +14,9 @@ export function isTaskAssignee(task, userId) {
   return task.assigned_to === userId || task.assigned_to_id === userId;
 }
 
-/** Assignee (or author) may mark done / reopen. Returned sales cannot be ticked. */
+/** Assignee (or author) may mark done / reopen. Returned sales/collections cannot. */
 export function canToggleDailyTask(task, userId) {
-  if (noticeRequiresSaleFix(task)) return false;
+  if (noticeRequiresEditFix(task)) return false;
   return isTaskAssignee(task, userId) || isTaskAuthor(task, userId);
 }
 

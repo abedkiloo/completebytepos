@@ -10,6 +10,7 @@ import {
   isPendingApprovalResponse,
   pendingApprovalToastMessage,
 } from '../../utils/makerChecker';
+import { resubmitSuccessMessage } from '../../utils/approvalReturn';
 import {
   collectionPayerDetailsEnabled,
   mpesaDestinationLabel,
@@ -70,13 +71,18 @@ const EMPTY_FORM = {
 
 /**
  * Record a standalone payment against customer wallet debt (negative balance).
- * Mirrors the invoice payment flow but credits the customer wallet.
+ * When ``correctionMode`` is set, prefills a returned collection for edit + resubmit.
  */
 export default function ReceiveWalletPaymentDialog({
   open,
   customer,
   onOpenChange,
   onSuccess,
+  correctionMode = false,
+  resubmitPendingId = null,
+  rejectionReason = '',
+  initialValues = null,
+  hasPriorReceipt = false,
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -95,6 +101,7 @@ export default function ReceiveWalletPaymentDialog({
   const { permissions } = getStoredAuth();
   const canApproveCollection = hasPermission(permissions, 'debt_management', 'approve');
   const requirePayer = collectionPayerDetailsEnabled();
+  const isCorrection = Boolean(correctionMode && resubmitPendingId);
   const needsDestinationBeforeCode =
     requirePayer &&
     form.payment_method === 'mpesa' &&
@@ -114,17 +121,28 @@ export default function ReceiveWalletPaymentDialog({
       setReceiptPreview(null);
       return;
     }
-    setForm({
-      ...EMPTY_FORM,
-      payment_date: todayLocalDate(),
-      amount: debtAmount > 0 ? String(debtAmount) : '',
-      payer_name: customer.name || '',
-      payer_phone: customer.phone || '',
-    });
-    setMpesaMode(MPESA_CAPTURE_CODE);
-    setMpesaPhone(customer.phone || '');
+    if (isCorrection && initialValues) {
+      setForm({
+        ...EMPTY_FORM,
+        ...initialValues,
+        payment_date: initialValues.payment_date || todayLocalDate(),
+      });
+      setMpesaMode(MPESA_CAPTURE_CODE);
+      setMpesaPhone(initialValues.payer_phone || customer.phone || '');
+    } else {
+      setForm({
+        ...EMPTY_FORM,
+        payment_date: todayLocalDate(),
+        amount: debtAmount > 0 ? String(debtAmount) : '',
+        payer_name: customer.name || '',
+        payer_phone: customer.phone || '',
+      });
+      setMpesaMode(MPESA_CAPTURE_CODE);
+      setMpesaPhone(customer.phone || '');
+    }
     setReceiptFile(null);
     setReceiptPreview(null);
+    setFieldErrors({});
 
     let cancelled = false;
     setLoadingTxns(true);
@@ -143,7 +161,15 @@ export default function ReceiveWalletPaymentDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, customer?.id, debtAmount, customer?.name, customer?.phone]);
+  }, [
+    open,
+    customer?.id,
+    debtAmount,
+    customer?.name,
+    customer?.phone,
+    isCorrection,
+    initialValues,
+  ]);
 
   const updateField = (key, value) => {
     setForm((prev) => {
@@ -205,7 +231,7 @@ export default function ReceiveWalletPaymentDialog({
     const amountError = paymentAmountMessage(form.amount);
     if (amountError) errors.amount = amountError;
     if (form.payment_method === 'mpesa') {
-      if (!receiptFile) {
+      if (!receiptFile && !(isCorrection && hasPriorReceipt)) {
         errors.receipt_image = 'Attach a screenshot of the M-Pesa repayment receipt.';
       }
       if (isLiveMpesaPrompt(mpesaMode)) {
@@ -280,6 +306,10 @@ export default function ReceiveWalletPaymentDialog({
           form.payment_method === 'mpesa' ? form.mpesa_destination || '' : '';
       }
 
+      if (isCorrection) {
+        fields.resubmit_of = resubmitPendingId;
+      }
+
       let payload = fields;
       if (receiptFile) {
         const body = new FormData();
@@ -293,7 +323,9 @@ export default function ReceiveWalletPaymentDialog({
 
       const res = await customersAPI.receiveWalletPayment(customer.id, payload);
       if (isPendingApprovalResponse(res.status)) {
-        toast.warning(pendingApprovalToastMessage());
+        toast.warning(
+          isCorrection ? resubmitSuccessMessage() : pendingApprovalToastMessage()
+        );
         setShowCommitConfirm(false);
         setPendingAmount(null);
         setStkOpen(false);
@@ -391,16 +423,47 @@ export default function ReceiveWalletPaymentDialog({
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" description="Record payment against customer wallet debt.">
+      <DialogContent
+        className="sm:max-w-lg"
+        description={
+          isCorrection
+            ? 'Edit the returned debt collection and send it back for approval.'
+            : 'Record payment against customer wallet debt.'
+        }
+      >
         <DialogHeader>
-          <DialogTitle>Receive wallet payment</DialogTitle>
+          <DialogTitle>
+            {isCorrection ? 'Fix debt collection' : 'Receive wallet payment'}
+          </DialogTitle>
           <DialogDescription>
-            Apply a payment to <strong className="text-foreground">{customer.name}</strong>'s
-            account. {canApproveCollection
-              ? 'This reduces POS debt or adds wallet credit.'
-              : 'A manager will approve this before the wallet is updated.'}
+            {isCorrection ? (
+              <>
+                Review the previous entry for{' '}
+                <strong className="text-foreground">{customer.name}</strong>, make
+                corrections, then send it back for manager approval.
+              </>
+            ) : (
+              <>
+                Apply a payment to{' '}
+                <strong className="text-foreground">{customer.name}</strong>&apos;s
+                account.{' '}
+                {canApproveCollection
+                  ? 'This reduces POS debt or adds wallet credit.'
+                  : 'A manager will approve this before the wallet is updated.'}
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
+
+        {isCorrection && rejectionReason ? (
+          <div
+            className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+            data-testid="debt-collection-rejection-banner"
+          >
+            <p className="font-medium text-destructive">Sent back for correction</p>
+            <p className="mt-1 text-muted-foreground">{rejectionReason}</p>
+          </div>
+        ) : null}
 
         <div className="space-y-1 rounded-lg border bg-muted/30 p-4 text-sm">
           <p>
@@ -618,7 +681,9 @@ export default function ReceiveWalletPaymentDialog({
                 data-testid="wallet-receipt-image"
               />
               <p className="text-xs text-muted-foreground">
-                Upload a clear screenshot of the M-Pesa confirmation (JPEG, PNG, WebP, or GIF, max 5 MB).
+                {isCorrection && hasPriorReceipt && !receiptFile
+                  ? 'A receipt was already attached. Upload a new screenshot only if you need to replace it.'
+                  : 'Upload a clear screenshot of the M-Pesa confirmation (JPEG, PNG, WebP, or GIF, max 5 MB).'}
               </p>
               {receiptPreview ? (
                 <img
@@ -678,7 +743,7 @@ export default function ReceiveWalletPaymentDialog({
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Record payment
+              {isCorrection ? 'Send back for approval' : 'Record payment'}
             </Button>
           </DialogFooter>
         </form>
@@ -692,15 +757,17 @@ export default function ReceiveWalletPaymentDialog({
           setPendingAmount(null);
         }
       }}
-      title="Proceed with this payment?"
+      title={isCorrection ? 'Send corrected collection?' : 'Proceed with this payment?'}
       description={
-        canApproveCollection
-          ? 'Do you really want to continue with this transaction? This records a debt repayment for the customer.'
-          : 'Do you really want to continue with this transaction? A manager must approve it before the wallet is updated.'
+        isCorrection
+          ? 'Your edits replace the previous entry and go back to the manager for approval. The wallet stays unchanged until approved.'
+          : canApproveCollection
+            ? 'Do you really want to continue with this transaction? This records a debt repayment for the customer.'
+            : 'Do you really want to continue with this transaction? A manager must approve it before the wallet is updated.'
       }
       rows={commitRows}
       submitting={submitting}
-      confirmText="Yes, record payment"
+      confirmText={isCorrection ? 'Yes, send back' : 'Yes, record payment'}
       onConfirm={confirmCommit}
       variant="info"
     />

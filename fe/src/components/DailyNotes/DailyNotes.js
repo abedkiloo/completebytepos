@@ -30,9 +30,10 @@ import {
 import {
   canResubmitRejection,
   isApprovalRejectionTask,
+  noticeRequiresDebtCollectionFix,
   noticeRequiresSaleFix,
   parseApprovalRejectionNotice,
-  rejectedSaleFixPath,
+  rejectionFixPath,
   resubmitSuccessMessage,
 } from '../../utils/approvalReturn';
 import DailyNoteForm from './DailyNoteForm';
@@ -315,9 +316,9 @@ const DailyNotes = () => {
 
   const handleFixRejectedSale = (entry) => {
     const parsed = parseApprovalRejectionNotice(entry.description || entry.content);
-    const path = rejectedSaleFixPath(parsed, entry.title);
+    const path = rejectionFixPath(parsed, entry.title);
     if (!path) {
-      toast.warning('Open POS to fix this sale.');
+      toast.warning('Open the form to fix this item.');
       return;
     }
     navigate(path);
@@ -571,7 +572,7 @@ const DailyNotes = () => {
                               </Button>
                             ) : null}
                             {isApprovalRejectionTask(task) &&
-                            rejectedSaleFixPath(
+                            rejectionFixPath(
                               parseApprovalRejectionNotice(task.description),
                               task.title
                             ) ? (
@@ -581,7 +582,9 @@ const DailyNotes = () => {
                                 className="mt-1"
                                 onClick={() => handleFixRejectedSale(task)}
                               >
-                                Open sale
+                                {noticeRequiresDebtCollectionFix(task)
+                                  ? 'Fix collection'
+                                  : 'Open sale'}
                               </Button>
                             ) : null}
                           </div>

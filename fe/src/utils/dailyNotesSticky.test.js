@@ -75,6 +75,13 @@ describe('dailyNotesSticky', () => {
         content: 'source: pending_change\nid: 51\nsale_id: 99',
       })
     ).toBe('Fix sale');
+    expect(
+      noteKindLabel({
+        is_sticky: true,
+        title: 'Approval rejected: debt collection',
+        content: 'source: pending_change\nid: 18',
+      })
+    ).toBe('Fix collection');
     expect(isNoteAuthor(stickyOpen, 10)).toBe(true);
     expect(isNoteAssignee(stickyOpen, 20)).toBe(true);
     expect(canToggleDailyNote(null, 10)).toBe(false);

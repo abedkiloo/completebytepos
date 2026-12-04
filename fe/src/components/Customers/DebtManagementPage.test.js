@@ -22,6 +22,7 @@ jest.mock('react-router-dom', () => ({
     </a>
   ),
   useNavigate: () => mockNavigate,
+  useSearchParams: () => [new URLSearchParams(), jest.fn()],
 }));
 
 jest.mock('../../hooks/useDebouncedValue', () => ({
@@ -35,6 +36,11 @@ jest.mock('../../services/api', () => ({
       debtCollections: jest.fn(),
       walletTransactions: jest.fn(),
       receiveWalletPayment: jest.fn(),
+      get: jest.fn(),
+    },
+    pendingChangesAPI: {
+      mySubmissions: jest.fn(() => Promise.resolve({ data: { results: [] } })),
+      get: jest.fn(),
     },
     messagingAPI: {
       debtReminderPreview: jest.fn(),
@@ -88,6 +94,7 @@ jest.mock('lucide-react', () => {
     ChevronRight: Icon,
     X: Icon,
     MessageSquareText: Icon,
+    Pencil: Icon,
   };
 });
 

@@ -312,4 +312,58 @@ describe('ReceiveWalletPaymentDialog', () => {
       expect(toast.error).toHaveBeenCalledWith('Wallet locked');
     });
   });
+
+  it('prefills a returned collection and resubmits with resubmit_of', async () => {
+    customersAPI.receiveWalletPayment.mockResolvedValue({
+      status: 202,
+      data: {
+        wallet_balance: '-150.00',
+        pending_change: { id: 18, action_type: 'debt_collection' },
+      },
+    });
+
+    render(
+      <ReceiveWalletPaymentDialog
+        open
+        customer={debtor}
+        onOpenChange={jest.fn()}
+        onSuccess={jest.fn()}
+        correctionMode
+        resubmitPendingId={18}
+        rejectionReason="Wrong amount"
+        initialValues={{
+          amount: '75.00',
+          payment_method: 'cash',
+          reference: '',
+          notes: 'fix attempt',
+          payer_name: '',
+          payer_phone: '',
+          mpesa_destination: '',
+          payment_date: '2026-03-01',
+        }}
+      />
+    );
+
+    expect(screen.getByText(/Fix debt collection/i)).toBeInTheDocument();
+    expect(screen.getByTestId('debt-collection-rejection-banner')).toHaveTextContent(
+      'Wrong amount'
+    );
+    expect(screen.getByDisplayValue('75.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Send back for approval/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Yes, send back/i }));
+
+    await waitFor(() => {
+      expect(customersAPI.receiveWalletPayment).toHaveBeenCalledWith(
+        3,
+        expect.objectContaining({
+          amount: 75,
+          payment_method: 'cash',
+          notes: 'fix attempt',
+          resubmit_of: 18,
+          payment_date: '2026-03-01',
+        })
+      );
+    });
+  });
 });

@@ -52,7 +52,7 @@ export function ProductGrid({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-secondary/30">
+    <div className="flex h-full min-h-0 flex-col bg-muted/30">
       {/* Search — HID Bluetooth guns type here; camera is the Scan button */}
       <div className="shrink-0 border-b bg-background px-4 py-3">
         <div className="flex gap-2">
@@ -114,7 +114,7 @@ export function ProductGrid({
 
         {/* Sub-category row, only when a top-level category with children is active */}
         {subcategories.length > 0 && (
-          <div className="border-t bg-secondary/40">
+          <div className="border-t bg-muted/40">
             <div className="overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]">
               <div className="flex w-max min-w-full gap-1 px-3 py-2">
                 <CategoryChip

@@ -454,6 +454,7 @@ class ReceiveWalletPaymentSerializer(serializers.Serializer):
     )
     receipt_image = serializers.ImageField(required=False, allow_null=True)
     payment_date = serializers.DateField(required=False, allow_null=True)
+    resubmit_of = serializers.IntegerField(required=False, allow_null=True)
 
     def validate(self, attrs):
         from datetime import datetime, time
@@ -471,19 +472,24 @@ class ReceiveWalletPaymentSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'reference': error})
             attrs['reference'] = normalize_mpesa_receipt(attrs.get('reference'))
 
-        try:
-            require_mpesa_receipt_image(
-                attrs.get('receipt_image'),
-                payment_method=method or 'cash',
-            )
-        except Exception as exc:
-            from django.core.exceptions import ValidationError as DjangoValidationError
-
-            if isinstance(exc, DjangoValidationError):
-                raise serializers.ValidationError(
-                    getattr(exc, 'message_dict', {'receipt_image': str(exc)})
+        # Resubmits may keep the prior screenshot when no new file is uploaded.
+        skip_receipt = (
+            attrs.get('resubmit_of') is not None and attrs.get('receipt_image') is None
+        )
+        if not skip_receipt:
+            try:
+                require_mpesa_receipt_image(
+                    attrs.get('receipt_image'),
+                    payment_method=method or 'cash',
                 )
-            raise
+            except Exception as exc:
+                from django.core.exceptions import ValidationError as DjangoValidationError
+
+                if isinstance(exc, DjangoValidationError):
+                    raise serializers.ValidationError(
+                        getattr(exc, 'message_dict', {'receipt_image': str(exc)})
+                    )
+                raise
 
         payment_date = attrs.get('payment_date')
         occurred_at = None

@@ -5,13 +5,11 @@
  * (light / dark / branch-themed) without rebuilding. Tailwind classes resolve
  * to `hsl(var(--token))` so the same utilities work across themes.
  *
- * Colour vocabulary mirrors the shadcn/ui convention to keep us close to
- * upstream component recipes; tones are tuned for a retail POS:
- *  - background / foreground: neutrals
- *  - primary: Omuwenga navy — trust CTAs ("Pay" / "Complete sale")
- *  - destructive: void/refund/remove — red
- *  - success: paid / in-stock — green
- *  - warning: low-stock / pending — amber
+ * Colour vocabulary mirrors the shadcn/ui convention; tones are tuned for POS:
+ *  - primary: Omuwenga navy (#0D2C54) — main CTAs ("Pay" / "Complete sale")
+ *  - secondary: brand gold (#C8A058) — distinct second CTAs (not soft wash)
+ *  - muted: soft blue chip/surface fill
+ *  - destructive / success / warning: void / paid / pending
  */
 /** @type {import('tailwindcss').Config} */
 module.exports = {
