@@ -127,6 +127,28 @@ class FieldLoadUnitTests(SimpleTestCase):
         with self.assertRaises(FieldLoadError):
             _parse_qty(100001, allow_zero=False)
 
+    def test_sale_requests_keep_optional_unit_price(self):
+        from agents.field_load_service import _sale_requests
+
+        parsed = _sale_requests(
+            None,
+            None,
+            None,
+            [
+                {'product_id': 1, 'quantity': 2, 'unit_price': '55.00'},
+                {'product_id': 2, 'quantity': 1},
+            ],
+        )
+        self.assertEqual(parsed[0]['unit_price'], '55.00')
+        self.assertIsNone(parsed[1]['unit_price'])
+        blank = _sale_requests(
+            None,
+            None,
+            None,
+            [{'product_id': 3, 'quantity': 1, 'unit_price': ''}],
+        )
+        self.assertIsNone(blank[0]['unit_price'])
+
     def test_display_status_marks_a_gap_as_shortage(self):
         from agents.field_load_service import display_status, load_reference, missing_units
 
@@ -608,6 +630,95 @@ class FieldLoadSecurityTests(SuperAdminAPITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertNotIn('0718', response.content.decode())
 
+    def test_security_undercut_unit_price_rejected_without_leaking_ids(self):
+        """Agents cannot undercut catalog selling price on a field-load sale."""
+        issued = self.client.post(
+            '/api/agents/field-loads/',
+            {
+                'agent_id': self.agent.id,
+                'lines': [{'product_id': self.cups.id, 'quantity': 4}],
+            },
+            format='json',
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
+        agent = self._client(self.agent)
+        response = agent.post(
+            f"/api/agents/field-loads/{issued.data['id']}/sell/",
+            {
+                'lines': [{
+                    'product_id': self.cups.id,
+                    'quantity': 1,
+                    'unit_price': '40.00',
+                }],
+                'amount_paid': '40.00',
+                'payment_method': 'cash',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = response.content.decode()
+        self.assertIn('selling price', body.lower())
+        self.assertNotIn(str(self.cups.id), body)
+        self.assertNotIn(self.cups.sku, body)
+        self.assertEqual(
+            Sale.objects.filter(field_load_sale__load_id=issued.data['id']).count(),
+            0,
+        )
+
+    def test_security_agent_field_load_sell_does_not_sms_until_approved(self):
+        """Field-load sale SMS only after manager accepts — not on submit."""
+        from messaging.models import MessageOutbox
+        from messaging.providers import FakeSmsProvider, set_sms_provider
+
+        customer = Customer.objects.create(name='SMS Duka', phone='0718111999')
+        issued = self.client.post(
+            '/api/agents/field-loads/',
+            {
+                'agent_id': self.agent.id,
+                'lines': [{'product_id': self.cups.id, 'quantity': 3}],
+            },
+            format='json',
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
+        sms = FakeSmsProvider()
+        set_sms_provider(sms)
+        try:
+            agent = self._client(self.agent)
+            sold = agent.post(
+                f"/api/agents/field-loads/{issued.data['id']}/sell/",
+                {
+                    'product_id': self.cups.id,
+                    'quantity': 1,
+                    'customer_id': customer.id,
+                    'amount_paid': '50.00',
+                    'payment_method': 'cash',
+                },
+                format='json',
+            )
+            self.assertEqual(sold.status_code, status.HTTP_200_OK, sold.content)
+            sale = Sale.objects.get(field_load_sale__load_id=issued.data['id'])
+            self.assertEqual(sale.status, 'pending_approval')
+            self.assertEqual(len(sms.sent), 0)
+            self.assertEqual(
+                MessageOutbox.objects.filter(
+                    template_key=MessageOutbox.TEMPLATE_SALE_COMPLETED,
+                ).count(),
+                0,
+            )
+            with self.captureOnCommitCallbacks(execute=True):
+                approved = self.client.post(
+                    f'/api/sales/{sale.id}/complete/',
+                    {},
+                    format='json',
+                )
+            self.assertEqual(approved.status_code, status.HTTP_200_OK, approved.content)
+            sale.refresh_from_db()
+            self.assertEqual(sale.status, 'completed')
+            self.assertEqual(len(sms.sent), 1)
+            self.assertIn('50', sms.sent[0]['body'])
+        finally:
+            set_sms_provider(None)
+
     def test_the_agent_list_is_sales_employees_from_the_roster(self):
         from datetime import date
 
@@ -770,6 +881,57 @@ class FieldLoadCorrectedTests(SuperAdminAPITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertNotIn(self.customer.phone, response.content.decode())
 
+    def test_corrected_markup_unit_price_is_charged_and_undercut_blocked(self):
+        """Field-load sell accepts catalog or higher; rejects below selling price."""
+        issued = self.client.post(
+            '/api/agents/field-loads/',
+            {
+                'agent_id': self.agent.id,
+                'lines': [{'product_id': self.cups.id, 'quantity': 10}],
+            },
+            format='json',
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
+        load_id = issued.data['id']
+        undercut = self.client.post(
+            f'/api/agents/field-loads/{load_id}/sell/',
+            {
+                'lines': [{
+                    'product_id': self.cups.id,
+                    'quantity': 1,
+                    'unit_price': '49.99',
+                }],
+                'customer_id': self.customer.id,
+                'amount_paid': '49.99',
+                'payment_method': 'cash',
+            },
+            format='json',
+        )
+        self.assertEqual(undercut.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('selling price', undercut.data['error'].lower())
+
+        marked = self.client.post(
+            f'/api/agents/field-loads/{load_id}/sell/',
+            {
+                'lines': [{
+                    'product_id': self.cups.id,
+                    'quantity': 2,
+                    'unit_price': '65.00',
+                }],
+                'customer_id': self.customer.id,
+                'amount_paid': '130.00',
+                'payment_method': 'cash',
+            },
+            format='json',
+        )
+        self.assertEqual(marked.status_code, status.HTTP_200_OK, marked.content)
+        sale = Sale.objects.get(field_load_sale__load_id=load_id)
+        item = sale.items.get()
+        self.assertEqual(item.unit_price, Decimal('65.00'))
+        self.assertEqual(item.quantity, 2)
+        self.assertEqual(sale.total, Decimal('130.00'))
+        self.assertEqual(marked.data['money']['expected'], '130.00')
+
 
 class FieldLoadStressTests(SimpleTestCase):
     """The reconciliation formula stays stable across a few hundred lines."""
@@ -780,6 +942,22 @@ class FieldLoadStressTests(SimpleTestCase):
         for index in range(300):
             self.assertEqual(missing_units(40 + index, 5, 8), 27 + index)
             self.assertIsNone(missing_units(10, 1, None))
+
+    def test_stress_sale_request_unit_price_across_many_lines(self):
+        from agents.field_load_service import _sale_requests
+
+        rows = [
+            {
+                'product_id': index + 1,
+                'quantity': 1,
+                'unit_price': f'{50 + (index % 7)}.00',
+            }
+            for index in range(40)
+        ]
+        parsed = _sale_requests(None, None, None, rows)
+        self.assertEqual(len(parsed), 40)
+        self.assertEqual(parsed[0]['unit_price'], '50.00')
+        self.assertEqual(parsed[39]['unit_price'], f'{50 + (39 % 7)}.00')
 
 
 class FieldLoadCoverageTests(SuperAdminAPITestCase):
@@ -1679,6 +1857,60 @@ class FieldLoadVariantFlowTests(SuperAdminAPITestCase):
         )
         self.customer = Customer.objects.create(name='Variant Duka', phone='0718333444')
         _approve_creates(self)
+
+    def test_corrected_field_load_unit_price_matches_variant_pos_price(self):
+        """Field-load line price must match POS/normal sale (variant effective_price)."""
+        from products.stock_utils import sellable_unit_price
+
+        # Parent catalog 300; variant GOLD sells at 400 — same mismatch as production.
+        self.parent.price = Decimal('300.00')
+        self.parent.save(update_fields=['price'])
+        self.gold.price = Decimal('400.00')
+        self.gold.save(update_fields=['price'])
+        self.assertEqual(self.gold.effective_price, Decimal('400.00'))
+        self.assertEqual(
+            sellable_unit_price(self.parent, self.gold),
+            Decimal('400.00'),
+        )
+
+        issued = self.client.post(
+            '/api/agents/field-loads/',
+            {
+                'agent_id': self.agent.id,
+                'lines': [{
+                    'product_id': self.parent.id,
+                    'variant_id': self.gold.id,
+                    'quantity': 2,
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
+        self.assertEqual(issued.data['lines'][0]['unit_price'], '400.00')
+        self.assertNotEqual(issued.data['lines'][0]['unit_price'], '300.00')
+
+        token = RefreshToken.for_user(self.agent)
+        agent_client = APIClient()
+        agent_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+        sold = agent_client.post(
+            f"/api/agents/field-loads/{issued.data['id']}/sell/",
+            {
+                'lines': [{
+                    'product_id': self.parent.id,
+                    'variant_id': self.gold.id,
+                    'quantity': 1,
+                }],
+                'customer_id': self.customer.id,
+                'amount_paid': '400.00',
+                'payment_method': 'cash',
+            },
+            format='json',
+        )
+        self.assertEqual(sold.status_code, status.HTTP_200_OK, sold.content)
+        sale = Sale.objects.get(field_load_sale__load_id=issued.data['id'])
+        self.assertEqual(sale.items.get().unit_price, Decimal('400.00'))
+        self.assertEqual(sale.total, Decimal('400.00'))
+        self.assertEqual(sale.status, 'pending_approval')
 
     def test_corrected_issue_and_sell_use_selected_variant(self):
         """Corrected: load/sell with variant_id; parent-only body is rejected."""

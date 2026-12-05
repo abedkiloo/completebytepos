@@ -164,19 +164,30 @@ def _sold_map(load: FieldLoad) -> dict:
 
 def _line_numbers(line: FieldLoadLine, sold: int) -> dict:
     """
-    Taken, sold, returned, and missing for one line.
+    Taken, sold, returned, missing, and catalog selling price for one line.
+
+    ``unit_price`` uses the same rule as POS/normal sale
+    (``sellable_unit_price`` / variant ``effective_price``).
 
     Args:
-        line: Load line. ``quantity_taken`` is 1–100000.
+        line: Load line. ``quantity_taken`` is 1–100000. Variant is used when
+            set so size/color prices match the till.
         sold: Units already sold, 0–quantity_taken.
 
     Returns:
         dict: ``missing`` is null until a return count exists. Otherwise
         ``taken - sold - returned``, which is 0 or more when the count is valid.
+        ``unit_price`` is the catalog selling floor as ``0.00`` text.
     """
     returned = line.quantity_returned
     missing = None if returned is None else line.quantity_taken - sold - returned
-    price = Decimal(str(line.product.price or 0)).quantize(Decimal('0.01'))
+    from products.stock_utils import sellable_unit_price
+
+    # Same selling price POS / normal sale uses (variant effective_price).
+    price = sellable_unit_price(
+        line.product,
+        line.variant if line.variant_id else None,
+    ).quantize(Decimal('0.01'))
     if price < 0:
         price = Decimal('0.00')
     variant_label = ''
@@ -949,11 +960,13 @@ def _sale_requests(product_id, variant_id, quantity, lines) -> list:
         variant_id: Legacy variant. None or blank means the product itself.
         quantity: Legacy whole units, 1–100000.
         lines: None uses the legacy fields. A list holds 1–40 dicts, each
-            with ``product_id``, ``quantity``, and optional ``variant_id``.
+            with ``product_id``, ``quantity``, optional ``variant_id``, and
+            optional ``unit_price`` (catalog selling price or higher).
 
     Returns:
-        list: Dicts with ``product_id``, ``variant_id`` (or None), and
-        ``quantity``. The same product is not repeated.
+        list: Dicts with ``product_id``, ``variant_id`` (or None),
+        ``quantity``, and ``unit_price`` (or None when omitted). The same
+        product is not repeated.
 
     Raises:
         FieldLoadError: ``bad_lines`` or ``bad_qty``.
@@ -993,7 +1006,15 @@ def _sale_requests(product_id, variant_id, quantity, lines) -> list:
         if key in seen:
             raise FieldLoadError('bad_lines', 'Each product can appear once on a sale.')
         seen.add(key)
-        parsed.append({'product_id': pid, 'variant_id': vid, 'quantity': qty})
+        unit_price = row.get('unit_price', None)
+        if unit_price in ('',):
+            unit_price = None
+        parsed.append({
+            'product_id': pid,
+            'variant_id': vid,
+            'quantity': qty,
+            'unit_price': unit_price,
+        })
     return parsed
 
 
@@ -1029,7 +1050,8 @@ def sell_from_load(
         amount_paid: Money received now, 0 up to the sale total.
         variant_id: Legacy variant, matching the load line.
         lines: 1–40 products. Each dict has ``product_id``, ``quantity``,
-            and optional ``variant_id``. None keeps the single-product body.
+            optional ``variant_id``, and optional ``unit_price`` (catalog
+            selling price or higher). None keeps the single-product body.
         payment_method: ``cash``, ``mpesa``, ``credit``, ``debt``, or
             ``on_account``.
         tender: Ignored. Kept so older clients can still send it.
@@ -1042,7 +1064,7 @@ def sell_from_load(
     Raises:
         FieldLoadError: ``forbidden``, ``not_found``, ``not_open``,
         ``bad_lines``, ``bad_product``, ``over_sold``, ``bad_money``,
-        ``bad_customer``, ``bad_note``.
+        ``bad_customer``, ``bad_note``, ``bad_price``.
 
     Side effects:
         Creates one sale with ``entry_source='field_load'`` and one
@@ -1081,9 +1103,37 @@ def sell_from_load(
             if req['quantity'] > remaining:
                 name = (line.product.name or 'This product')[:80]
                 raise FieldLoadError('over_sold', f'Only {remaining} left of {name}.')
-            unit_price = Decimal(str(line.product.price or 0)).quantize(Decimal('0.01'))
-            if unit_price < 0:
-                unit_price = Decimal('0.00')
+            from django.core.exceptions import ValidationError
+
+            from accounts.sensitive_edits import validate_sale_unit_price_override
+            from products.stock_utils import sellable_unit_price
+
+            catalog = sellable_unit_price(
+                line.product,
+                line.variant if line.variant_id else None,
+            ).quantize(Decimal('0.01'))
+            if catalog < 0:
+                catalog = Decimal('0.00')
+            unit_price = catalog
+            override = req.get('unit_price')
+            if override is not None:
+                try:
+                    validate_sale_unit_price_override(
+                        user,
+                        product=line.product,
+                        variant=line.variant if line.variant_id else None,
+                        override=override,
+                    )
+                except ValidationError as exc:
+                    message = '; '.join(str(m) for m in exc.messages) if exc.messages else ''
+                    raise FieldLoadError(
+                        'bad_price',
+                        message or (
+                            'Unit price cannot be below the selling price. '
+                            'Charge the catalog price or higher.'
+                        ),
+                    ) from exc
+                unit_price = Decimal(str(override)).quantize(Decimal('0.01'))
             subtotal = (unit_price * req['quantity']).quantize(Decimal('0.01'))
             built.append({
                 'product': line.product,
@@ -1235,8 +1285,10 @@ def _create_load_sale(
 
     Returns:
         None. Side effects: one sale, one item per product, one load link.
-        When the actor may finalise sales: journal and optional debt.
-        Otherwise the sale stays ``pending_approval`` for a manager.
+        When the actor may finalise sales: journal, optional debt, and
+        customer SMS (only after the sale is ``completed``). Otherwise the
+        sale stays ``pending_approval`` for a manager and no customer SMS
+        is sent until that approval is accepted.
 
     Raises:
         FieldLoadError: ``bad_product`` when sale creation fails.
@@ -1290,6 +1342,7 @@ def _create_load_sale(
     FieldLoadSale.objects.create(load=load, sale=sale)
     wait = sale_completion_should_wait(user)
     if wait:
+        # Pending: managers get a daily-note/push only — never customer SMS.
         queue_sale_complete(
             SimpleNamespace(user=user, META={}, path='/api/agents/field-loads/sell/'),
             sale,
@@ -1314,6 +1367,7 @@ def _create_load_sale(
     except Exception:
         pass
     if customer is not None:
+        # Immediate complete (manager/self-finalise) — SMS only now that status is completed.
         service._apply_sale_payment(
             customer,
             sale,
@@ -1325,6 +1379,7 @@ def _create_load_sale(
                 'pending_debt': (total - paid).quantize(Decimal('0.01')),
                 'amount_paid_recorded': paid,
             },
+            notify_customer=True,
         )
     else:
         from sales.customer_intelligence import on_sale_completed

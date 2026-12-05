@@ -445,11 +445,13 @@ class ProductViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             from inventory.stock_layers import annotate_sale_price_pending
 
             qs = annotate_sale_price_pending(qs)
+            # Gallery thumbs on POS/list without N+1 photo queries.
+            qs = qs.prefetch_related('photos')
         # Detail only: prefetch open layers so stock_layers is not an N+1.
         if getattr(self, 'action', None) in ('retrieve', 'partial_update', 'update'):
             from inventory.stock_layers import open_layers_prefetch
 
-            qs = qs.prefetch_related(open_layers_prefetch())
+            qs = qs.prefetch_related(open_layers_prefetch(), 'photos')
         return qs
     
     def perform_create(self, serializer):

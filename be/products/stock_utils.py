@@ -77,14 +77,32 @@ def sellable_stock_quantity(product, variant=None) -> int:
 def sellable_unit_price(product, variant=None, override=None) -> Decimal:
     """Selling price only — never MRP. Used for sale lines and revenue.
 
-    Uses catalog fields (kept in sync with the oldest open stock layer on
-    purchase/sale). Sale checkout plans FIFO via ``plan_fifo_allocations`` —
-    do not query layers here or POS/list paths become N+1.
+    Matches POS / normal-sale pricing: variant ``effective_price`` (variant
+    catalog price, else parent product price). Catalog fields stay in sync
+    with the oldest open stock layer on purchase/sale. Sale checkout plans
+    FIFO via ``plan_fifo_allocations`` — do not query layers here or POS/list
+    paths become N+1.
+
+    Args:
+        product: Product with a catalog ``price`` (0 or more).
+        variant: Optional size/color row. When set, its effective selling
+            price wins over the parent.
+        override: Optional charged unit price already validated by the caller.
+
+    Returns:
+        Decimal: Selling price in major currency units, never negative.
     """
     if override is not None:
         return Decimal(str(override))
-    if variant is not None and variant.price is not None:
-        return Decimal(str(variant.price))
+    if variant is not None:
+        # Same rule as ProductVariant.effective_price / POS VariantSelector.
+        effective = getattr(variant, 'effective_price', None)
+        if effective is None and getattr(variant, 'price', None) is not None:
+            effective = variant.price
+        if effective is None:
+            effective = product.price
+        if effective is not None:
+            return Decimal(str(effective))
     if product.price:
         return Decimal(str(product.price))
     if product.has_variants:

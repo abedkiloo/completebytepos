@@ -16,6 +16,10 @@ import {
   statusLabel,
 } from '../../utils/fieldLoad';
 import {
+  normalizeMoney,
+  saleUnitPriceOverrideError,
+} from '../../utils/saleUnitPrice';
+import {
   getVariantRowLabel,
   shouldOpenFieldLoadVariantPicker,
 } from '../../utils/variantSelector';
@@ -900,6 +904,7 @@ function ReviseSentLoad({ load, onChange, onBack }) {
 function LoadDetail({ load, canApprove, onChange, onBack }) {
   const [returns, setReturns] = useState({});
   const [saleQtys, setSaleQtys] = useState({});
+  const [salePrices, setSalePrices] = useState({});
   const [paid, setPaid] = useState('');
   const [customer, setCustomer] = useState(null);
   const [counting, setCounting] = useState(false);
@@ -913,11 +918,15 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
 
   useEffect(() => {
     const next = {};
+    const prices = {};
     load.lines.forEach((line) => {
       next[line.id] = line.quantity_returned ?? '';
+      const catalog = normalizeMoney(line.unit_price);
+      prices[line.id] = Number.isFinite(catalog) ? String(catalog) : '';
     });
     setReturns(next);
     setSaleQtys({});
+    setSalePrices(prices);
     setCounting(false);
     setCustomer(null);
     setPaid('');
@@ -929,11 +938,14 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
     const available = item.available ?? (Number(item.quantity_taken) - Number(item.quantity_sold || 0));
     const typed = Number(saleQtys[item.id]);
     const quantity = Number.isFinite(typed) && typed > 0 ? Math.min(Math.floor(typed), available) : 0;
-    return { item, available, quantity };
+    const catalog = normalizeMoney(item.unit_price);
+    const typedPrice = normalizeMoney(salePrices[item.id]);
+    const unitPrice = Number.isFinite(typedPrice) ? typedPrice : (Number.isFinite(catalog) ? catalog : 0);
+    return { item, available, quantity, catalog, unitPrice };
   });
   const chosen = saleRows.filter((row) => row.quantity > 0);
   const total = saleBasketTotal(chosen.map((row) => ({
-    unitPrice: row.item.unit_price,
+    unitPrice: row.unitPrice,
     quantity: row.quantity,
   })));
   const taken = load.units_taken ?? load.lines.reduce((sum, item) => sum + Number(item.quantity_taken || 0), 0);
@@ -961,6 +973,23 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
     setSaleQtys((prev) => ({
       ...prev,
       [lineId]: next > 0 ? String(next) : '',
+    }));
+  };
+
+  /**
+   * Set the charged unit price for one load line.
+   *
+   * Catalog selling price is the floor. Blank restores the catalog value on
+   * submit validation. Values are stored as typed strings (0–12 chars).
+   *
+   * @param {number|string} lineId Load line id.
+   * @param {string} next Raw input from the price field.
+   * @returns {void}
+   */
+  const setLinePrice = (lineId, next) => {
+    setSalePrices((prev) => ({
+      ...prev,
+      [lineId]: next,
     }));
   };
 
@@ -1063,54 +1092,66 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
           <div className="order-2 space-y-2 lg:order-1">
             <h3 className="text-sm font-semibold">Sell from this load</h3>
             <p className="text-sm text-muted-foreground">
-              Choose the customer first (checkout panel), then enter quantities for this sale. Leave other products blank. These pieces are already on the load.
+              Choose the customer first (checkout panel), then enter quantities for this sale. You may raise the unit price; you cannot go below the selling price. Leave other products blank. These pieces are already on the load.
             </p>
             {saleRows.map((row) => (
               <div
                 key={row.item.id}
-                className={`flex items-center gap-3 rounded-lg border bg-card px-3 py-2 ${row.quantity > 0 ? 'border-primary' : 'border-border'}`}
+                className={`flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 ${row.quantity > 0 ? 'border-primary' : 'border-border'}`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate text-sm font-medium">{row.item.product_name}</p>
                   <p className="text-xs text-muted-foreground">
                     {row.available} left
-                    {row.item.unit_price ? ` · ${formatCurrency(row.item.unit_price)}` : ''}
+                    {Number.isFinite(row.catalog) ? ` · sell from ${formatCurrency(row.catalog)}` : ''}
                   </p>
                 </div>
                 {row.available > 0 ? (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-9 w-9 px-0"
-                      aria-label={`Less ${row.item.product_name}`}
-                      onClick={() => setLineQty(row.item.id, row.quantity - 1)}
-                    >
-                      −
-                    </Button>
-                    <Input
-                      aria-label={`Quantity of ${row.item.product_name}`}
-                      className="h-9 w-14 px-1 text-center"
-                      inputMode="numeric"
-                      value={saleQtys[row.item.id] ?? ''}
-                      onChange={(event) => setSaleQtys((prev) => ({
-                        ...prev,
-                        [row.item.id]: event.target.value,
-                      }))}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-9 w-9 px-0"
-                      aria-label={`More ${row.item.product_name}`}
-                      disabled={row.quantity >= row.available}
-                      onClick={() => setLineQty(row.item.id, row.quantity + 1)}
-                    >
-                      +
-                    </Button>
-                  </div>
+                  <>
+                    <label className="flex items-center gap-1">
+                      <span className="text-xs text-muted-foreground">@</span>
+                      <Input
+                        aria-label={`Unit price of ${row.item.product_name}`}
+                        className="h-9 w-20 px-1 text-right"
+                        inputMode="decimal"
+                        value={salePrices[row.item.id] ?? ''}
+                        onChange={(event) => setLinePrice(row.item.id, event.target.value)}
+                      />
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 w-9 px-0"
+                        aria-label={`Less ${row.item.product_name}`}
+                        onClick={() => setLineQty(row.item.id, row.quantity - 1)}
+                      >
+                        −
+                      </Button>
+                      <Input
+                        aria-label={`Quantity of ${row.item.product_name}`}
+                        className="h-9 w-14 px-1 text-center"
+                        inputMode="numeric"
+                        value={saleQtys[row.item.id] ?? ''}
+                        onChange={(event) => setSaleQtys((prev) => ({
+                          ...prev,
+                          [row.item.id]: event.target.value,
+                        }))}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 w-9 px-0"
+                        aria-label={`More ${row.item.product_name}`}
+                        disabled={row.quantity >= row.available}
+                        onClick={() => setLineQty(row.item.id, row.quantity + 1)}
+                      >
+                        +
+                      </Button>
+                    </div>
+                  </>
                 ) : (
                   <span className="text-xs text-muted-foreground">Sold out</span>
                 )}
@@ -1197,6 +1238,16 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
                 toast.error('Choose a customer for a debt sale.');
                 return;
               }
+              for (const row of chosen) {
+                const priceError = saleUnitPriceOverrideError({
+                  catalogPrice: row.catalog,
+                  requestedPrice: row.unitPrice,
+                });
+                if (priceError) {
+                  toast.error(priceError);
+                  return;
+                }
+              }
               const amount = isDebt ? 0 : Number(paid);
               if (!isDebt && (!Number.isFinite(amount) || amount < 0)) {
                 toast.error('Enter the amount received.');
@@ -1216,6 +1267,7 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
                     product_id: row.item.product_id,
                     ...(row.item.variant_id ? { variant_id: row.item.variant_id } : {}),
                     quantity: row.quantity,
+                    unit_price: Number(row.unitPrice).toFixed(2),
                   })),
                   customer_id: customerId ? Number(customerId) : null,
                   amount_paid: isDebt ? 0 : (paid || 0),

@@ -120,7 +120,19 @@ class SellableStockQuantityTests(TestCase):
             is_active=True,
         )
         self.assertEqual(sellable_unit_price(self.product, variant=variant), Decimal('90'))
+        # Parent catalog differs from variant — POS and field load must use variant.
+        self.product.price = Decimal('300')
+        self.product.save(update_fields=['price'])
+        variant.price = Decimal('400')
+        variant.save(update_fields=['price'])
+        self.assertEqual(variant.effective_price, Decimal('400'))
+        self.assertEqual(sellable_unit_price(self.product, variant=variant), Decimal('400'))
         self.assertEqual(sellable_unit_cost(self.product, variant=variant), Decimal('40'))
+        # Restore for the rest of this test.
+        self.product.price = Decimal('10')
+        self.product.save(update_fields=['price'])
+        variant.price = Decimal('90')
+        variant.save(update_fields=['price'])
         # No size picked: use min positive variant cost.
         self.product.cost = Decimal('0')
         self.product.save(update_fields=['cost'])

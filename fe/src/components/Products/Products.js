@@ -1367,6 +1367,7 @@ function ProductThumb({ product }) {
   if (imageSrc) {
     return (
       <ProductImageThumb
+        product={product}
         src={imageSrc}
         alt={product.name}
         title={product.name}

@@ -229,8 +229,8 @@ describe('FieldLoadsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Record a field load sale' }));
     await waitFor(() => expect(fieldLoadsAPI.sell).toHaveBeenCalledWith(7, {
       lines: [
-        { product_id: 4, quantity: 1 },
-        { product_id: 5, quantity: 2 },
+        { product_id: 4, quantity: 1, unit_price: '50.00' },
+        { product_id: 5, quantity: 2, unit_price: '50.00' },
       ],
       customer_id: 3,
       amount_paid: '50',
@@ -601,7 +601,55 @@ describe('FieldLoadsPage', () => {
     await userEvent.type(screen.getByLabelText('Quantity of Field Shirt · L / Gold'), '2');
     await userEvent.click(screen.getByRole('button', { name: 'Record a field load sale' }));
     await waitFor(() => expect(fieldLoadsAPI.sell).toHaveBeenCalledWith(11, expect.objectContaining({
-      lines: [{ product_id: 22, variant_id: 55, quantity: 2 }],
+      lines: [{ product_id: 22, variant_id: 55, quantity: 2, unit_price: '50.00' }],
+    })));
+  });
+
+  test('corrected: unit price can rise above catalog but not fall below', async () => {
+    const { toast } = require('../../utils/toast');
+    const priced = {
+      id: 12,
+      status: 'open',
+      agent_name: 'Asha',
+      reference: 'FL-2026-12',
+      units_sold: 0,
+      lines: [{
+        id: 9,
+        product_id: 4,
+        product_name: 'Cups',
+        quantity_taken: 10,
+        quantity_sold: 0,
+        quantity_returned: null,
+        quantity_missing: null,
+        still_out: 10,
+        available: 10,
+        unit_price: '50.00',
+      }],
+      money: { expected: '0.00', collected: '0.00', cash: '0.00', mpesa: '0.00', credit: '0.00' },
+      sales: [],
+    };
+    fieldLoadsAPI.list.mockResolvedValue({
+      data: { can_issue: true, can_approve: false, results: [priced] },
+    });
+    fieldLoadsAPI.sell.mockResolvedValue({ data: priced });
+    render(<FieldLoadsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /Asha/ }));
+    const price = screen.getByLabelText('Unit price of Cups');
+    expect(price).toHaveValue('50');
+    await userEvent.clear(price);
+    await userEvent.type(price, '40');
+    await userEvent.type(screen.getByLabelText('Quantity of Cups'), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Record a field load sale' }));
+    expect(fieldLoadsAPI.sell).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/below the selling price/i));
+    await userEvent.clear(price);
+    await userEvent.type(price, '75');
+    await userEvent.clear(screen.getByLabelText('Amount received'));
+    await userEvent.type(screen.getByLabelText('Amount received'), '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Record a field load sale' }));
+    await waitFor(() => expect(fieldLoadsAPI.sell).toHaveBeenCalledWith(12, expect.objectContaining({
+      lines: [{ product_id: 4, quantity: 1, unit_price: '75.00' }],
+      amount_paid: '75',
     })));
   });
 

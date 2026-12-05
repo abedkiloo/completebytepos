@@ -4,6 +4,7 @@ import { Pencil, ClipboardList } from 'lucide-react';
 import { productsAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
 import { resolveMediaUrl } from '../../utils/mediaUrl';
+import { productGalleryUrls } from '../../utils/productGallery';
 import { variantDisplayLabel } from '../../utils/variantCombinations';
 import {
   SELLING_PRICE_CLASS,
@@ -97,7 +98,8 @@ export default function ProductDetailPanel({
     return variants.find((v) => String(v.id) === String(focusedVariantId)) || null;
   }, [variants, focusedVariantId]);
 
-  const imageSrc = product ? resolveMediaUrl(product.image_url || product.image) : null;
+  const gallery = product ? productGalleryUrls(product) : [];
+  const imageSrc = gallery[0] || (product ? resolveMediaUrl(product.image_url || product.image) : null);
   const sellingPrice = parseFloat(product?.selling_price ?? product?.price ?? 0);
   const pricePending = visibility.catalogOnly && sellingPrice <= 0;
   const pendingCost = proposedPendingCost(product?.pending_approval);
@@ -211,6 +213,7 @@ export default function ProductDetailPanel({
                 {imageSrc ? (
                   <div>
                     <ProductImageThumb
+                      sources={gallery}
                       src={imageSrc}
                       alt={product.name}
                       title={product.name}
@@ -218,18 +221,24 @@ export default function ProductDetailPanel({
                       meta={product.category_name || product.category?.name || undefined}
                       size="lg"
                     />
-                    {Array.isArray(product.photos) && product.photos.length > 1 && (
-                      <div className="mt-2 flex gap-1">
-                        {product.photos.map((photo) => (
-                          <img
-                            key={photo.slot}
-                            src={resolveMediaUrl(photo.url)}
-                            alt={photo.is_featured ? 'Featured view' : `View ${photo.slot}`}
-                            className={`h-10 w-10 rounded object-cover ${photo.is_featured ? 'ring-2 ring-primary' : ''}`}
+                    {gallery.length > 1 ? (
+                      <div className="mt-2 flex gap-1" aria-label="Product views">
+                        {gallery.map((url, i) => (
+                          <ProductImageThumb
+                            key={`${url}-${i}`}
+                            sources={gallery}
+                            initialIndex={i}
+                            src={url}
+                            alt={`${product.name} view ${i + 1}`}
+                            title={product.name}
+                            subtitle={product.sku || undefined}
+                            meta={product.category_name || product.category?.name || undefined}
+                            size="sm"
+                            className={i === 0 ? 'ring-2 ring-primary' : undefined}
                           />
                         ))}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 ) : null}
                 <div className="min-w-0 flex-1">

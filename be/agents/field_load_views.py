@@ -47,6 +47,7 @@ _HTTP = {
     'bad_customer': status.HTTP_400_BAD_REQUEST,
     'bad_money': status.HTTP_400_BAD_REQUEST,
     'bad_note': status.HTTP_400_BAD_REQUEST,
+    'bad_price': status.HTTP_400_BAD_REQUEST,
 }
 
 
@@ -289,15 +290,18 @@ class FieldLoadViewSet(viewsets.ViewSet):
         Sell one or many products that are already on the load, as one sale.
 
         Args:
-            request: JSON ``lines`` of 1–40 ``product_id``, ``quantity``, and
-                optional ``variant_id``. A body with only ``product_id`` and
-                ``quantity`` still records that one product. ``amount_paid``
-                is for the whole sale. Optional ``customer_id``.
+            request: JSON ``lines`` of 1–40 ``product_id``, ``quantity``,
+                optional ``variant_id``, and optional ``unit_price`` (catalog
+                selling price or higher; lower prices are rejected). A body
+                with only ``product_id`` and ``quantity`` still records that
+                one product. ``amount_paid`` is for the whole sale. Optional
+                ``customer_id``.
             pk: Load primary key.
 
         Returns:
             Response: Updated load including the new sale's money. Shop stock
-            is not taken again.
+            is not taken again. ``400`` with ``bad_price`` when a line undercuts
+            the selling price.
         """
         try:
             load = sell_from_load(

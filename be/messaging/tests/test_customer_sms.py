@@ -322,6 +322,38 @@ class CustomerNotifyTests(TestCase):
             self.assertIsNone(notify_customer_sale_completed(sale))
         self.assertEqual(len(self.sms.sent), 0)
 
+    def test_security_pending_approval_sale_does_not_sms(self):
+        """Customer SMS only after approval acceptance — not while pending."""
+        pending = Sale.objects.create(
+            customer=self.customer,
+            sale_number='SALE-PEND-SMS',
+            status='pending_approval',
+            sale_type='pos',
+            subtotal=Decimal('100.00'),
+            tax_amount=Decimal('0'),
+            discount_amount=Decimal('0'),
+            total=Decimal('100.00'),
+            amount_paid=Decimal('100.00'),
+            change=Decimal('0'),
+            payment_method='cash',
+            entry_source='pos',
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertIsNone(notify_customer_sale_completed(pending))
+        self.assertEqual(len(self.sms.sent), 0)
+        self.assertEqual(
+            MessageOutbox.objects.filter(
+                template_key=MessageOutbox.TEMPLATE_SALE_COMPLETED,
+            ).count(),
+            0,
+        )
+        pending.status = 'completed'
+        pending.save(update_fields=['status'])
+        with self.captureOnCommitCallbacks(execute=True):
+            msg = notify_customer_sale_completed(pending)
+        self.assertIsNotNone(msg)
+        self.assertEqual(len(self.sms.sent), 1)
+
     def test_debt_settlement_sms(self):
         self.customer.wallet_balance = Decimal('-300.00')
         self.customer.save(update_fields=['wallet_balance'])

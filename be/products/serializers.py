@@ -1372,6 +1372,7 @@ class ProductListSerializer(serializers.ModelSerializer):
     has_out_of_stock = serializers.SerializerMethodField()
     cost_missing = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
+    photos = serializers.SerializerMethodField()
     selling_price = serializers.DecimalField(
         source='price', max_digits=10, decimal_places=2, read_only=True
     )
@@ -1388,6 +1389,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             'available_sizes_detail', 'available_colors_detail',
             'mrp', 'price', 'selling_price', 'cost', 'stock_quantity', 'unit', 'track_stock',
             'is_low_stock', 'has_out_of_stock', 'cost_missing', 'is_active', 'image_url',
+            'photos', 'featured_slot',
             'new_sale_price_unset',
         ]
     new_sale_price_unset = serializers.SerializerMethodField()
@@ -1461,10 +1463,24 @@ class ProductListSerializer(serializers.ModelSerializer):
         return obj.variants.count()
     
     def get_image_url(self, obj):
-        if obj.image:
-            from config.media_urls import absolute_media_url
-            return absolute_media_url(self.context.get('request'), obj.image.url)
-        return None
+        """Featured product view URL — same rule as detail / POS thumbs."""
+        from products.gallery import featured_image_url
+
+        return featured_image_url(obj, self.context.get('request'))
+
+    def get_photos(self, obj):
+        """
+        Up to four product views for list / POS gallery browsing.
+
+        Args:
+            obj: Product (photos prefetched on list when possible).
+
+        Returns:
+            list: 0–4 dicts with ``slot``, ``url``, ``is_featured``.
+        """
+        from products.gallery import photo_rows
+
+        return photo_rows(obj, self.context.get('request'))
 
     def to_representation(self, instance):
         from approvals.effective import apply_approved_product_overlay

@@ -96,24 +96,29 @@ def notify_customer_sale_completed(
     force_send: bool = False,
 ) -> MessageOutbox | None:
     """
-    Queue sale-complete SMS after checkout.
+    Queue sale-complete SMS after checkout or approval acceptance.
 
-    Late/backfill sales (``entry_source='backfill'``) are skipped unless
-    ``force_late_entry=True`` — callers must opt in (Record past sale /
-    ``notify_customer`` on ``_apply_sale_payment``).
+    Never texts for ``pending_approval`` / holding sales — only when the sale
+    is ``completed`` (manager approve for cashier/field-load sales, or
+    immediate complete when the actor may finalise). Late/backfill sales
+    (``entry_source='backfill'``) are skipped unless ``force_late_entry=True``
+    — callers must opt in (Record past sale / ``notify_customer`` on
+    ``_apply_sale_payment``).
 
     Args:
-        sale: Completed sale with optional customer and line items.
+        sale: Sale with optional customer and line items. Must be
+            ``completed`` unless ``force_send`` (admin transfer).
         user: Stored as ``created_by`` on outbox.
         force_late_entry: When True, allow SMS for backfill/late sales.
             Default False preserves historical “never text late sales”
             unless the operator explicitly chose to send.
         force_send: When True, an admin correction already chose to text.
-            Skips the backfill gate. Still skipped when the customer has no phone.
+            Skips the backfill gate and the status gate. Still skipped when
+            the customer has no phone.
 
     Returns:
-        Outbox row when queued, else ``None`` (no customer/phone, skipped
-        late entry, or errors swallowed).
+        Outbox row when queued, else ``None`` (not completed, no
+        customer/phone, skipped late entry, or errors swallowed).
 
     Side effects:
         Creates outbox; sends on transaction commit via ``dispatch_outbox``.
@@ -121,6 +126,9 @@ def notify_customer_sale_completed(
     try:
         customer = getattr(sale, 'customer', None)
         if customer is None:
+            return None
+        # Approval gate: never SMS while the sale still waits for a manager.
+        if not force_send and getattr(sale, 'status', None) != 'completed':
             return None
         if getattr(sale, 'entry_source', '') == 'backfill' and not force_send:
             if not force_late_entry:

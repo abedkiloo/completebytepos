@@ -47,7 +47,7 @@ export function shortageUnits(lines) {
 }
 
 /**
- * Catalog total for a field-load sale. The server prices the sale; this is the preview.
+ * Line total for a field-load sale preview (catalog or marked-up unit price).
  *
  * @param {number|string} unitPrice Catalog price, 0 or more.
  * @param {number|string} quantity Whole units, 0–100000.

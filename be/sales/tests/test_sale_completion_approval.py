@@ -700,6 +700,8 @@ class SaleCompletionApprovalAPITests(SalesAPITestCase):
         self.assertEqual(Sale.objects.get(pk=sale_id).customer_id, customer.id)
 
     def test_salesperson_create_is_pending_stock_unchanged(self):
+        from messaging.models import MessageOutbox
+
         response = self.client.post('/api/sales/', self._sale_payload(), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['status'], 'pending_approval')
@@ -725,6 +727,13 @@ class SaleCompletionApprovalAPITests(SalesAPITestCase):
                 entity_id=str(sale.id),
                 status=PendingChange.STATUS_PENDING,
             ).exists()
+        )
+        # Customer receipt SMS waits for manager accept — not on submit.
+        self.assertEqual(
+            MessageOutbox.objects.filter(
+                template_key=MessageOutbox.TEMPLATE_SALE_COMPLETED,
+            ).count(),
+            0,
         )
         manager_note = DailyNote.objects.get(
             assigned_to=self.manager_user,

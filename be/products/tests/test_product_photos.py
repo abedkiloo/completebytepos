@@ -224,3 +224,70 @@ class ProductPhotoTests(TestCase):
         self.assertEqual(product.featured_slot, 1)
         self.assertEqual(list(product.photos.values_list('slot', flat=True)), [1])
         self.assertEqual(photo_rows(product)[0]['slot'], 1)
+
+    def test_corrected_product_list_includes_photos_for_pos_gallery(self):
+        """List/POS payloads expose photos so clients can browse every view."""
+        product = self._product('PHOTO-LIST')
+        saved = self.client.patch(
+            f'/api/products/{product.id}/',
+            {
+                'photo_1': _jpeg('red'),
+                'photo_2': _jpeg('green'),
+                'featured_slot': 2,
+            },
+            format='multipart',
+        )
+        self.assertEqual(saved.status_code, 200, saved.data)
+        listing = self.client.get('/api/products/')
+        self.assertEqual(listing.status_code, 200, listing.data)
+        rows = listing.data.get('results') or listing.data
+        row = next(item for item in rows if item['id'] == product.id)
+        self.assertIn('photos', row)
+        self.assertEqual(len(row['photos']), 2)
+        featured = next(item for item in row['photos'] if item['is_featured'])
+        self.assertEqual(featured['slot'], 2)
+        self.assertEqual(row['image_url'], featured['url'])
+        self.assertEqual(row.get('featured_slot'), 2)
+
+    def test_security_list_photos_do_not_leak_cost_fields_beyond_list_shape(self):
+        """Gallery rows on list are urls/slots only — no supplier secrets."""
+        product = self._product('PHOTO-SEC')
+        self.client.patch(
+            f'/api/products/{product.id}/',
+            {'photo_1': _jpeg('red')},
+            format='multipart',
+        )
+        listing = self.client.get('/api/products/')
+        row = next(
+            item for item in (listing.data.get('results') or listing.data)
+            if item['id'] == product.id
+        )
+        photo = row['photos'][0]
+        self.assertEqual(set(photo.keys()), {'slot', 'url', 'is_featured'})
+        self.assertNotIn('supplier_contact', row)
+        body = listing.content.decode()
+        self.assertNotIn('password', body.lower())
+
+    def test_stress_list_many_products_with_photos_stays_bounded(self):
+        """Prefetched photo list stays within 4 views per product across many rows."""
+        for index in range(12):
+            product = self._product(f'PHOTO-STRESS-{index}')
+            self.client.patch(
+                f'/api/products/{product.id}/',
+                {
+                    'photo_1': _jpeg('red'),
+                    'photo_2': _jpeg('blue'),
+                    'featured_slot': 1,
+                },
+                format='multipart',
+            )
+        listing = self.client.get('/api/products/?page_size=20')
+        self.assertEqual(listing.status_code, 200)
+        rows = listing.data.get('results') or listing.data
+        photo_rows_count = [
+            len(item.get('photos') or [])
+            for item in rows
+            if str(item.get('sku', '')).startswith('PHOTO-STRESS-')
+        ]
+        self.assertEqual(len(photo_rows_count), 12)
+        self.assertTrue(all(count == 2 for count in photo_rows_count))

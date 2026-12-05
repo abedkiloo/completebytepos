@@ -12,6 +12,7 @@ import { resolveMediaUrl } from '../../../utils/mediaUrl';
 import { looksLikeScanCode } from '../../../utils/posBarcodeScan';
 import PendingApprovalBadges from '../../Approvals/PendingApprovalBadges';
 import ProductImageLightbox from '../../Shared/ProductImageLightbox';
+import { productGalleryUrls } from '../../../utils/productGallery';
 
 /**
  * Left + centre region of the POS:
@@ -192,7 +193,8 @@ function ProductTile({ product, onClick, respectStockLimits = true }) {
   const stock = product.stock_quantity ?? 0;
   const lowStock = product.track_stock && stock > 0 && stock <= (product.low_stock_threshold || 5);
   const outOfStock = respectStockLimits && isProductOutOfStock(product);
-  const imageSrc = resolveMediaUrl(product.image_url || product.image);
+  const gallery = productGalleryUrls(product);
+  const imageSrc = gallery[0] || resolveMediaUrl(product.image_url || product.image);
 
   return (
     <div
@@ -211,7 +213,11 @@ function ProductTile({ product, onClick, respectStockLimits = true }) {
             type="button"
             onClick={() => setLightboxOpen(true)}
             className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            aria-label={`View image of ${product.name}`}
+            aria-label={
+              gallery.length > 1
+                ? `View ${gallery.length} images of ${product.name}`
+                : `View image of ${product.name}`
+            }
           >
             <img
               src={imageSrc}
@@ -226,6 +232,11 @@ function ProductTile({ product, onClick, respectStockLimits = true }) {
             >
               <Expand className="h-3.5 w-3.5" />
             </span>
+            {gallery.length > 1 ? (
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white">
+                {gallery.length} photos
+              </span>
+            ) : null}
           </button>
         ) : (
           <Package className="h-10 w-10 text-muted-foreground/40" />
@@ -280,7 +291,7 @@ function ProductTile({ product, onClick, respectStockLimits = true }) {
         <ProductImageLightbox
           open={lightboxOpen}
           onOpenChange={setLightboxOpen}
-          src={imageSrc}
+          sources={gallery.length > 0 ? gallery : [imageSrc]}
           alt={product.name}
           title={product.name}
           subtitle={product.sku || undefined}
