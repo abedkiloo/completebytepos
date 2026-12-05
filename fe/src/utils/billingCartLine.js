@@ -66,21 +66,33 @@ export function buildBillingCartLine(product, variantPayload = null, { validateS
   const variantId = resolveCartVariantId(baseId, variantPayload);
   const variantRow = variantPayload?.variant ?? null;
 
-  const selling = parseFloat(
-    merged.price ??
+  // Wholesale = catalog selling price (floor). Prefer stamped wholesale when
+  // the variant picker already applied retail/wholesale split; otherwise
+  // ``merged.price`` is the legacy selling amount.
+  const wholesale = parseFloat(
+    merged.wholesale_price ??
+      merged.catalog_price ??
       merged.selling_price ??
       variantRow?.effective_price ??
       variantRow?.price ??
+      (merged.retail_price != null || merged.mrp != null
+        ? undefined
+        : merged.price) ??
+      product?.selling_price ??
       product?.price ??
       0
   );
-  const mrp = parseFloat(
-    merged.mrp ??
+  const retailRaw = parseFloat(
+    merged.retail_price ??
+      merged.mrp ??
       variantRow?.effective_mrp ??
       variantRow?.mrp ??
       product?.mrp ??
-      selling
+      (merged.wholesale_price != null ? merged.price : undefined) ??
+      0
   );
+  const retail = retailRaw > 0 ? retailRaw : wholesale;
+  const selling = wholesale;
 
   const stockQuantity =
     merged.stock_quantity ??
@@ -91,10 +103,13 @@ export function buildBillingCartLine(product, variantPayload = null, { validateS
     id: baseId,
     name: merged.name ?? product?.name,
     sku: merged.sku ?? variantRow?.sku ?? product?.sku,
-    mrp,
+    mrp: retail,
     selling_price: selling,
     catalog_price: selling,
-    price: selling,
+    wholesale_price: selling,
+    retail_price: retail,
+    // Default charged = Retail (MRP); floor = wholesale.
+    price: retail,
     cost: parseFloat(variantRow?.cost ?? merged.cost ?? product?.cost ?? 0),
     quantity: Math.max(1, parseInt(merged.quantity, 10) || 1),
     variant_id: variantId,
@@ -156,7 +171,14 @@ export function holdingSaleItemToCartLine(item, { validateStock = true } = {}) {
     : Number.isFinite(charged)
       ? charged
       : 0;
-  const mrp = firstFiniteMoney(product.mrp, item.variant?.effective_mrp, item.variant?.mrp, catalog);
+  const mrp = firstFiniteMoney(
+    product.mrp,
+    item.variant?.effective_mrp,
+    item.variant?.mrp,
+    item.retail_price,
+    catalog
+  );
+  const retail = Number.isFinite(mrp) && mrp > 0 ? mrp : catalog;
   const variantId = isProductVariantsEnabled()
     ? item.variant?.id || item.variant_id || null
     : null;
@@ -168,12 +190,13 @@ export function holdingSaleItemToCartLine(item, { validateStock = true } = {}) {
       variant: item.variant || null,
       size_name: item.size_name || item.variant?.size_name || null,
       color_name: item.color_name || item.variant?.color_name || null,
-      mrp: Number.isFinite(mrp) ? mrp : catalog,
-      // Catalog list selling stays on selling_price / catalog_price; charged
-      // override lives only on price so rectify can lower markup toward list.
+      mrp: retail,
+      retail_price: retail,
+      wholesale_price: catalog,
+      // Wholesale floor on selling/catalog; charged override on price.
       selling_price: catalog,
       catalog_price: catalog,
-      price: Number.isFinite(charged) ? charged : catalog,
+      price: Number.isFinite(charged) ? charged : retail,
     },
     validateStock
   );

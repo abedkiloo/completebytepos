@@ -61,6 +61,23 @@ def _resolve_line_variant(product: Product, variant_id):
 
 
 def _create_order_lines(order: FieldOrder, lines_data: list) -> None:
+    """
+    Persist field-order lines.
+
+    Default ``unit_price`` is Retail (MRP). Client overrides must stay at or
+    above Wholesale (catalog selling price).
+
+    Args:
+        order: Saved field order.
+        lines_data: 1–40 dicts with ``product_id``, ``quantity``, optional
+            ``variant_id`` and ``unit_price``.
+
+    Raises:
+        serializers.ValidationError: Missing product or undercut wholesale.
+    """
+    from accounts.sensitive_edits import validate_sale_unit_price_override
+    from products.stock_utils import default_sale_unit_price
+
     for row in lines_data:
         try:
             product = Product.objects.get(pk=row['product_id'])
@@ -71,10 +88,20 @@ def _create_order_lines(order: FieldOrder, lines_data: list) -> None:
         variant = _resolve_line_variant(product, row.get('variant_id'))
         unit_price = row.get('unit_price')
         if unit_price is None:
-            if variant is not None:
-                unit_price = getattr(variant, 'effective_price', None) or variant.price
-            if unit_price is None:
-                unit_price = product.selling_price
+            unit_price = default_sale_unit_price(product, variant)
+        else:
+            try:
+                validate_sale_unit_price_override(
+                    order.created_by or order.agent,
+                    product=product,
+                    variant=variant,
+                    override=unit_price,
+                )
+            except Exception as exc:
+                message = str(exc)
+                if hasattr(exc, 'messages'):
+                    message = '; '.join(str(m) for m in exc.messages)
+                raise serializers.ValidationError({'lines': message}) from exc
         FieldOrderLine.objects.create(
             order=order,
             product=product,

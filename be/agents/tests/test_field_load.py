@@ -1859,18 +1859,24 @@ class FieldLoadVariantFlowTests(SuperAdminAPITestCase):
         _approve_creates(self)
 
     def test_corrected_field_load_unit_price_matches_variant_pos_price(self):
-        """Field-load line price must match POS/normal sale (variant effective_price)."""
-        from products.stock_utils import sellable_unit_price
+        """Field-load stamps Retail (MRP) default + Wholesale floor = variant selling."""
+        from products.stock_utils import default_sale_unit_price, sellable_unit_price
 
-        # Parent catalog 300; variant GOLD sells at 400 — same mismatch as production.
+        # Parent catalog 300; variant GOLD sells at 400; MRP 500.
         self.parent.price = Decimal('300.00')
-        self.parent.save(update_fields=['price'])
+        self.parent.mrp = Decimal('500.00')
+        self.parent.save(update_fields=['price', 'mrp'])
         self.gold.price = Decimal('400.00')
-        self.gold.save(update_fields=['price'])
+        self.gold.mrp = Decimal('500.00')
+        self.gold.save(update_fields=['price', 'mrp'])
         self.assertEqual(self.gold.effective_price, Decimal('400.00'))
         self.assertEqual(
             sellable_unit_price(self.parent, self.gold),
             Decimal('400.00'),
+        )
+        self.assertEqual(
+            default_sale_unit_price(self.parent, self.gold),
+            Decimal('500.00'),
         )
 
         issued = self.client.post(
@@ -1886,8 +1892,11 @@ class FieldLoadVariantFlowTests(SuperAdminAPITestCase):
             format='json',
         )
         self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
-        self.assertEqual(issued.data['lines'][0]['unit_price'], '400.00')
-        self.assertNotEqual(issued.data['lines'][0]['unit_price'], '300.00')
+        line = issued.data['lines'][0]
+        self.assertEqual(line['unit_price'], '500.00')
+        self.assertEqual(line['retail_price'], '500.00')
+        self.assertEqual(line['wholesale_price'], '400.00')
+        self.assertNotEqual(line['unit_price'], '300.00')
 
         token = RefreshToken.for_user(self.agent)
         agent_client = APIClient()
@@ -1901,15 +1910,15 @@ class FieldLoadVariantFlowTests(SuperAdminAPITestCase):
                     'quantity': 1,
                 }],
                 'customer_id': self.customer.id,
-                'amount_paid': '400.00',
+                'amount_paid': '500.00',
                 'payment_method': 'cash',
             },
             format='json',
         )
         self.assertEqual(sold.status_code, status.HTTP_200_OK, sold.content)
         sale = Sale.objects.get(field_load_sale__load_id=issued.data['id'])
-        self.assertEqual(sale.items.get().unit_price, Decimal('400.00'))
-        self.assertEqual(sale.total, Decimal('400.00'))
+        self.assertEqual(sale.items.get().unit_price, Decimal('500.00'))
+        self.assertEqual(sale.total, Decimal('500.00'))
         self.assertEqual(sale.status, 'pending_approval')
 
     def test_corrected_issue_and_sell_use_selected_variant(self):

@@ -11,7 +11,10 @@ import { useStoreSettings } from '../../hooks/useStoreSettings';
 import { salesShowDiscount } from '../../utils/salesDisplay';
 import { isMakerCheckerEnabled, getCurrentUserId } from '../../utils/makerChecker';
 import { isManagerOrAdminFromStorage, userMayEditFinancialFieldsFromStorage } from '../../utils/roleAccess';
-import { saleUnitPriceOverrideError } from '../../utils/saleUnitPrice';
+import {
+  lineCatalogFloor,
+  saleUnitPriceOverrideError,
+} from '../../utils/saleUnitPrice';
 import ChangeReasonField from '../Approvals/ChangeReasonField';
 import CommitConfirm from '../Shared/CommitConfirm';
 import SearchableSelect from '../Shared/SearchableSelect';
@@ -276,9 +279,13 @@ function SinglePastSaleForm({
 
   const addLineFromProduct = useCallback((product, variant, qty) => {
     const quantity = Math.max(1, parseInt(qty, 10) || 1);
-    const unitPrice = variant
+    const wholesale = variant
       ? parseFloat(variant.effective_price || variant.price || product.price || product.selling_price || 0)
       : parseFloat(product.price ?? product.selling_price ?? 0);
+    const retailRaw = parseFloat(
+      variant?.effective_mrp ?? variant?.mrp ?? product.mrp ?? 0
+    );
+    const retail = retailRaw > 0 ? retailRaw : wholesale;
     const variantLabel = variant ? getVariantRowLabel(variant) : '';
     const productName = variantLabel
       ? `${product.name} — ${variantLabel}`
@@ -292,8 +299,11 @@ function SinglePastSaleForm({
         variant_id: variant?.id ?? null,
         product_name: productName,
         quantity,
-        unit_price: unitPrice,
-        catalog_price: unitPrice,
+        unit_price: retail,
+        catalog_price: wholesale,
+        wholesale_price: wholesale,
+        retail_price: retail,
+        mrp: retail,
       },
     ]);
     setSelectedProduct(null);
@@ -354,7 +364,7 @@ function SinglePastSaleForm({
     setLines((prev) => {
       const target = prev.find((row) => row.key === key);
       if (!target) return prev;
-      const catalog = target.catalog_price ?? target.unit_price;
+      const catalog = lineCatalogFloor(target) || target.catalog_price || target.unit_price;
       const mayEditPricing = userMayEditFinancialFieldsFromStorage();
       const error = saleUnitPriceOverrideError({
         catalogPrice: catalog,
@@ -372,6 +382,7 @@ function SinglePastSaleForm({
               ...row,
               unit_price: nextPrice,
               catalog_price: row.catalog_price ?? catalog,
+              wholesale_price: row.wholesale_price ?? catalog,
             }
           : row
       );
@@ -731,21 +742,58 @@ function SinglePastSaleForm({
               }
               return (
               <li key={row.key} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">{row.product_name}</span>
+                <div className="min-w-0 flex-1">
+                  <span>{row.product_name}</span>
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    Retail {formatCurrency(row.retail_price ?? row.mrp ?? row.unit_price)}
+                    {' · '}
+                    Wholesale {formatCurrency(row.wholesale_price ?? row.catalog_price ?? row.unit_price)}
+                  </div>
+                  <div className="mt-1 flex gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-1.5 text-[10px]"
+                      onClick={() =>
+                        updateLinePrice(
+                          row.key,
+                          String(row.retail_price ?? row.mrp ?? row.unit_price)
+                        )
+                      }
+                    >
+                      Retail
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-1.5 text-[10px]"
+                      onClick={() =>
+                        updateLinePrice(
+                          row.key,
+                          String(row.wholesale_price ?? row.catalog_price ?? row.unit_price)
+                        )
+                      }
+                    >
+                      Wholesale
+                    </Button>
+                  </div>
+                </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="w-20 space-y-0.5">
                     <Label className="sr-only" htmlFor={`price-${row.key}`}>
-                      Unit price for {row.product_name}
+                      Charge for {row.product_name}
                     </Label>
                     <Input
                       id={`price-${row.key}`}
                       type="number"
-                      min={row.catalog_price ?? row.unit_price}
+                      min={row.wholesale_price ?? row.catalog_price ?? row.unit_price}
                       step="0.01"
                       className="h-8 px-2 text-right tabular-nums"
                       defaultValue={row.unit_price}
                       key={`${row.key}-price-${row.unit_price}`}
-                      title="Selling price or higher"
+                      title="Wholesale or higher. Default is retail."
                       onBlur={(e) => updateLinePrice(row.key, e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {

@@ -202,10 +202,14 @@ const NormalSaleModal = ({ isOpen, onClose, onSave }) => {
   };
 
   const addProductToRow = (product, rowIndex, variant = null) => {
-    const unitPrice = variant 
-      ? parseFloat(variant.effective_price || variant.price || product.price)
-      : parseFloat(product.price);
-    
+    const wholesale = variant
+      ? parseFloat(variant.effective_price || variant.price || product.price || 0)
+      : parseFloat(product.price || product.selling_price || 0);
+    const retailRaw = parseFloat(
+      variant?.effective_mrp ?? variant?.mrp ?? product.mrp ?? 0
+    );
+    const unitPrice = retailRaw > 0 ? retailRaw : wholesale;
+
     const unitCost = variant
       ? parseFloat(variant.cost || product.cost || 0)
       : parseFloat(product.cost || 0);
@@ -220,6 +224,9 @@ const NormalSaleModal = ({ isOpen, onClose, onSave }) => {
       color: variant ? variant.color_name : null,
       quantity: 1,
       unit_price: unitPrice,
+      wholesale_price: wholesale,
+      retail_price: unitPrice,
+      catalog_price: wholesale,
       unit_cost: unitCost,
       discount: 0,
       tax_percent: 0,
@@ -809,7 +816,7 @@ const NormalSaleModal = ({ isOpen, onClose, onSave }) => {
                 <tr>
                   <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Product</th>
                   <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Qty</th>
-                  <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Unit Price</th>
+                  <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Charge</th>
                   <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Discount</th>
                   <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Tax(%)</th>
                   <th className="whitespace-nowrap border-b-2 border-border px-3 py-2 text-left text-sm font-semibold">Tax Amount</th>
@@ -883,15 +890,48 @@ const NormalSaleModal = ({ isOpen, onClose, onSave }) => {
                       />
                     </td>
                     <td className="px-3 py-2 align-middle">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={row.unit_price}
-                        onChange={(e) => updateProductRow(index, 'unit_price', e.target.value)}
-                        disabled={!row.product_id}
-                        className="w-full rounded border border-input px-2 py-1 text-sm"
-                      />
+                      <div className="flex flex-col gap-1">
+                        <input
+                          type="number"
+                          min={row.wholesale_price ?? 0}
+                          step="0.01"
+                          value={row.unit_price}
+                          onChange={(e) => updateProductRow(index, 'unit_price', e.target.value)}
+                          disabled={!row.product_id}
+                          title="Wholesale or higher. Default is retail (MRP)."
+                          className="w-full rounded border border-input px-2 py-1 text-sm"
+                        />
+                        {row.product_id ? (
+                          <div className="flex gap-1 text-[10px] text-muted-foreground">
+                            <button
+                              type="button"
+                              className="rounded border px-1.5 py-0.5 hover:bg-muted"
+                              onClick={() =>
+                                updateProductRow(
+                                  index,
+                                  'unit_price',
+                                  row.retail_price ?? row.unit_price
+                                )
+                              }
+                            >
+                              Retail
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded border px-1.5 py-0.5 hover:bg-muted"
+                              onClick={() =>
+                                updateProductRow(
+                                  index,
+                                  'unit_price',
+                                  row.wholesale_price ?? row.catalog_price ?? row.unit_price
+                                )
+                              }
+                            >
+                              Wholesale
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-3 py-2 align-middle">
                       <input

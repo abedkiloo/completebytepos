@@ -400,8 +400,9 @@ export default function BillingPOSPage() {
                   <thead>
                     <tr className="border-b bg-slate-50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                       <th className="px-4 py-2 font-medium">Item</th>
-                      <th className="px-2 py-2 font-medium text-right">MRP</th>
-                      <th className="px-2 py-2 font-medium text-right">Selling</th>
+                      <th className="px-2 py-2 font-medium text-right">Retail</th>
+                      <th className="px-2 py-2 font-medium text-right">Wholesale</th>
+                      <th className="px-2 py-2 font-medium text-right">Charge</th>
                       <th className="px-2 py-2 font-medium text-center">Qty</th>
                       <th className="px-2 py-2 font-medium text-right">Total</th>
                       <th className="w-10" />
@@ -410,7 +411,7 @@ export default function BillingPOSPage() {
                   <tbody>
                     {state.cart.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
                           Search and add products to start a holding invoice
                         </td>
                       </tr>
@@ -421,6 +422,12 @@ export default function BillingPOSPage() {
                         : `${item.id}`;
                       const lineTotal = item.price * item.quantity;
                       const stockCap = state.validateStock ? getLineStockCap(item) : null;
+                      const wholesale = Number(
+                        item.wholesale_price ?? item.catalog_price ?? item.selling_price ?? item.price
+                      );
+                      const retail = Number(
+                        item.retail_price ?? item.mrp ?? (Number.isFinite(wholesale) ? wholesale : item.price)
+                      );
                       return (
                         <tr key={key} className="border-b last:border-0">
                           <td className="px-4 py-3">
@@ -430,25 +437,50 @@ export default function BillingPOSPage() {
                                 {cartVariantLabel(item)}
                               </div>
                             ) : null}
+                            <div className="mt-1 flex gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-1.5 text-[10px]"
+                                onClick={() =>
+                                  state.setLinePrice(key, String(retail), { mayEditPricing })
+                                }
+                              >
+                                Retail
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-1.5 text-[10px]"
+                                onClick={() =>
+                                  state.setLinePrice(key, String(wholesale), { mayEditPricing })
+                                }
+                              >
+                                Wholesale
+                              </Button>
+                            </div>
                           </td>
                           <td className="px-2 py-3 text-right tabular-nums text-muted-foreground">
-                            {formatCurrency(item.mrp ?? item.price)}
+                            {formatCurrency(retail)}
+                          </td>
+                          <td className="px-2 py-3 text-right tabular-nums text-muted-foreground">
+                            {formatCurrency(wholesale)}
                           </td>
                           <td className="px-2 py-3 text-right">
                             <Input
                               type="number"
-                              min={item.catalog_price ?? item.selling_price ?? item.price}
+                              min={wholesale}
                               step="0.01"
                               className="ml-auto h-8 w-24 px-2 text-right tabular-nums"
                               defaultValue={item.price}
                               key={`${key}-price-${item.price}`}
                               aria-label={`Unit price for ${item.name}`}
-                              title="Selling price or higher"
+                              title={`Wholesale or higher (min ${wholesale}). Default is retail.`}
                               onBlur={(e) => {
-                                const catalog =
-                                  item.catalog_price ?? item.selling_price ?? item.price;
                                 const error = saleUnitPriceOverrideError({
-                                  catalogPrice: catalog,
+                                  catalogPrice: wholesale,
                                   requestedPrice: e.target.value,
                                   mayEditPricing,
                                 });
@@ -497,7 +529,7 @@ export default function BillingPOSPage() {
                   {state.cart.length > 0 && (
                     <tfoot>
                       <tr className="bg-slate-50 font-medium">
-                        <td className="px-4 py-2" colSpan={4}>
+                        <td className="px-4 py-2" colSpan={5}>
                           {state.itemCount} items
                         </td>
                         <td className="px-2 py-2 text-right tabular-nums" colSpan={2}>

@@ -191,7 +191,9 @@ function CorrectionSaleLine({
             <p className="mt-0.5 text-xs text-muted-foreground">{variant}</p>
           ) : null}
           <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-            List {formatCurrency(listPrice)}
+            Retail {formatCurrency(listPrice)}
+            {' · '}
+            Wholesale {formatCurrency(Number.isFinite(catalog) ? catalog : 0)}
             {markedUp ? (
               <span className="ml-2 text-emerald-800">· Custom price</span>
             ) : null}
@@ -280,6 +282,12 @@ function CorrectionSaleLine({
  *   Finite display amount for the "List" label.
  */
 function firstListDisplay(item, catalog) {
-  const n = firstFiniteMoney(item?.mrp, item?.catalog_price, catalog, item?.price);
+  const n = firstFiniteMoney(
+    item?.retail_price,
+    item?.mrp,
+    item?.catalog_price,
+    catalog,
+    item?.price
+  );
   return Number.isFinite(n) ? n : 0;
 }

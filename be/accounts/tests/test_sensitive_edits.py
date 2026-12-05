@@ -85,6 +85,15 @@ class SensitiveEditsPolicyTests(TestCase):
             override=Decimal('100'),
         )
 
+    def test_sales_may_charge_between_wholesale_and_retail(self):
+        """Corrected: charge may sit below MRP as long as ≥ wholesale."""
+        validate_sale_unit_price_override(
+            self.sales,
+            product=self.product,
+            variant=None,
+            override=Decimal('110'),
+        )
+
     def test_manager_cannot_undercut_sale_unit_price(self):
         with self.assertRaises(ValidationError):
             validate_sale_unit_price_override(

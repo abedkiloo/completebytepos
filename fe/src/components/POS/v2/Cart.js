@@ -122,10 +122,17 @@ function CartLine({ item, validateStock, onAdjust, onSetQuantity, onSetPrice, on
   const stock = classifyStock(item, stockCap);
   const atCap = stock.kind === 'last' && stock.atCap;
   const over = stock.kind === 'over';
-  const catalog = item.catalog_price ?? item.selling_price ?? item.price;
+  const wholesale = Number(
+    item.wholesale_price ?? item.catalog_price ?? item.selling_price ?? item.price
+  );
+  const retail = Number(
+    item.retail_price ?? item.mrp ?? (Number.isFinite(wholesale) ? wholesale : item.price)
+  );
+  const catalog = wholesale;
   const mayEditPricing = Boolean(userMayEditFinancialFieldsFromStorage());
   const [priceDraft, setPriceDraft] = useState(String(item.price));
-  const markedUp = Number(item.price) > Number(catalog) + 0.009;
+  const customPrice =
+    Number.isFinite(wholesale) && Math.abs(Number(item.price) - Number(retail)) > 0.009;
 
   useEffect(() => {
     setPriceDraft(String(item.price));
@@ -176,12 +183,25 @@ function CartLine({ item, validateStock, onAdjust, onSetQuantity, onSetPrice, on
             </>
           ) : null}
           <StockChip stock={stock} />
-          {markedUp ? (
+          {customPrice ? (
             <>
               <span>·</span>
               <span className="text-emerald-700">Custom price</span>
             </>
           ) : null}
+        </div>
+
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+          <span>
+            <span className="font-medium text-foreground/80">Retail</span>
+            {' '}
+            {formatCurrency(retail)}
+          </span>
+          <span>
+            <span className="font-medium text-foreground/80">Wholesale</span>
+            {' '}
+            {formatCurrency(wholesale)}
+          </span>
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-2">
@@ -194,25 +214,49 @@ function CartLine({ item, validateStock, onAdjust, onSetQuantity, onSetPrice, on
               disablePlus={atCap || over}
             />
             {onSetPrice ? (
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] uppercase text-muted-foreground">@</span>
-                <Input
-                  type="number"
-                  min={catalog}
-                  step="0.01"
-                  className="h-8 w-24 px-2 text-right tabular-nums"
-                  value={priceDraft}
-                  aria-label={`Unit price for ${item.name}`}
-                  title={`Selling price or higher (min ${catalog})`}
-                  onChange={(e) => setPriceDraft(e.target.value)}
-                  onBlur={commitPrice}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitPrice();
-                    }
-                  }}
-                />
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] uppercase text-muted-foreground">Charge</span>
+                  <Input
+                    type="number"
+                    min={catalog}
+                    step="0.01"
+                    className="h-8 w-24 px-2 text-right tabular-nums"
+                    value={priceDraft}
+                    aria-label={`Unit price for ${item.name}`}
+                    title={`Wholesale or higher (min ${catalog}). Default is retail.`}
+                    onChange={(e) => setPriceDraft(e.target.value)}
+                    onBlur={commitPrice}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitPrice();
+                      }
+                    }}
+                  />
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                    onClick={() => {
+                      setPriceDraft(String(retail));
+                      onSetPrice?.(item, retail, { mayEditPricing });
+                    }}
+                  >
+                    Retail
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                    onClick={() => {
+                      setPriceDraft(String(wholesale));
+                      onSetPrice?.(item, wholesale, { mayEditPricing });
+                    }}
+                  >
+                    Wholesale
+                  </button>
+                </div>
               </div>
             ) : (
               <span className="text-xs text-muted-foreground">

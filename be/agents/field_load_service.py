@@ -177,19 +177,22 @@ def _line_numbers(line: FieldLoadLine, sold: int) -> dict:
     Returns:
         dict: ``missing`` is null until a return count exists. Otherwise
         ``taken - sold - returned``, which is 0 or more when the count is valid.
-        ``unit_price`` is the catalog selling floor as ``0.00`` text.
+        ``unit_price`` is the default Retail (MRP) charge. ``wholesale_price``
+        is today's selling-price floor. ``retail_price`` mirrors MRP.
     """
     returned = line.quantity_returned
     missing = None if returned is None else line.quantity_taken - sold - returned
-    from products.stock_utils import sellable_unit_price
+    from products.stock_utils import default_sale_unit_price, sellable_unit_price
 
-    # Same selling price POS / normal sale uses (variant effective_price).
-    price = sellable_unit_price(
-        line.product,
-        line.variant if line.variant_id else None,
-    ).quantize(Decimal('0.01'))
-    if price < 0:
-        price = Decimal('0.00')
+    variant = line.variant if line.variant_id else None
+    wholesale = sellable_unit_price(line.product, variant).quantize(Decimal('0.01'))
+    if wholesale < 0:
+        wholesale = Decimal('0.00')
+    retail = default_sale_unit_price(line.product, variant).quantize(Decimal('0.01'))
+    if retail < 0:
+        retail = Decimal('0.00')
+    # Default charged amount on the sell form = Retail (MRP).
+    price = retail
     variant_label = ''
     if line.variant_id and getattr(line, 'variant', None) is not None:
         from products.stock_alerts import _variant_display_label
@@ -205,6 +208,8 @@ def _line_numbers(line: FieldLoadLine, sold: int) -> dict:
         'variant_id': line.variant_id,
         'variant_label': variant_label,
         'unit_price': f'{price:.2f}',
+        'retail_price': f'{retail:.2f}',
+        'wholesale_price': f'{wholesale:.2f}',
         'quantity_taken': line.quantity_taken,
         'quantity_sold': sold,
         'quantity_returned': returned,
@@ -1106,22 +1111,23 @@ def sell_from_load(
             from django.core.exceptions import ValidationError
 
             from accounts.sensitive_edits import validate_sale_unit_price_override
-            from products.stock_utils import sellable_unit_price
+            from products.stock_utils import default_sale_unit_price, sellable_unit_price
 
-            catalog = sellable_unit_price(
-                line.product,
-                line.variant if line.variant_id else None,
-            ).quantize(Decimal('0.01'))
-            if catalog < 0:
-                catalog = Decimal('0.00')
-            unit_price = catalog
+            variant = line.variant if line.variant_id else None
+            wholesale = sellable_unit_price(line.product, variant).quantize(Decimal('0.01'))
+            if wholesale < 0:
+                wholesale = Decimal('0.00')
+            # Default charge = Retail (MRP); floor = wholesale selling price.
+            unit_price = default_sale_unit_price(line.product, variant).quantize(Decimal('0.01'))
+            if unit_price < 0:
+                unit_price = Decimal('0.00')
             override = req.get('unit_price')
             if override is not None:
                 try:
                     validate_sale_unit_price_override(
                         user,
                         product=line.product,
-                        variant=line.variant if line.variant_id else None,
+                        variant=variant,
                         override=override,
                     )
                 except ValidationError as exc:
@@ -1129,8 +1135,8 @@ def sell_from_load(
                     raise FieldLoadError(
                         'bad_price',
                         message or (
-                            'Unit price cannot be below the selling price. '
-                            'Charge the catalog price or higher.'
+                            'Unit price cannot be below the wholesale (selling) price. '
+                            'Charge wholesale or higher.'
                         ),
                     ) from exc
                 unit_price = Decimal(str(override)).quantize(Decimal('0.01'))

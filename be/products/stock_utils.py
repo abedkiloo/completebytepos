@@ -75,9 +75,9 @@ def sellable_stock_quantity(product, variant=None) -> int:
 
 
 def sellable_unit_price(product, variant=None, override=None) -> Decimal:
-    """Selling price only — never MRP. Used for sale lines and revenue.
+    """Wholesale selling price — never MRP. Floor for sale line overrides.
 
-    Matches POS / normal-sale pricing: variant ``effective_price`` (variant
+    Matches POS / normal-sale wholesale: variant ``effective_price`` (variant
     catalog price, else parent product price). Catalog fields stay in sync
     with the oldest open stock layer on purchase/sale. Sale checkout plans
     FIFO via ``plan_fifo_allocations`` — do not query layers here or POS/list
@@ -90,7 +90,7 @@ def sellable_unit_price(product, variant=None, override=None) -> Decimal:
         override: Optional charged unit price already validated by the caller.
 
     Returns:
-        Decimal: Selling price in major currency units, never negative.
+        Decimal: Wholesale selling price in major currency units, never negative.
     """
     if override is not None:
         return Decimal(str(override))
@@ -112,6 +112,54 @@ def sellable_unit_price(product, variant=None, override=None) -> Decimal:
         if min_price is not None:
             return Decimal(str(min_price))
     return Decimal('0')
+
+
+def retail_unit_price(product, variant=None) -> Decimal:
+    """
+    Retail (MRP) charge default for a sale line.
+
+    Prefers variant ``effective_mrp`` / ``mrp``, then product ``mrp``. When MRP
+    is missing or zero, falls back to wholesale ``sellable_unit_price`` so a
+    sale can still proceed. Never returns a negative amount.
+
+    Args:
+        product: Product with optional ``mrp`` (0 or more).
+        variant: Optional size/color row with optional MRP.
+
+    Returns:
+        Decimal: Retail unit price in major currency units (≥ wholesale when
+        catalog rules are followed).
+    """
+    mrp = None
+    if variant is not None:
+        mrp = getattr(variant, 'effective_mrp', None)
+        if mrp is None and getattr(variant, 'mrp', None) is not None:
+            mrp = variant.mrp
+    if mrp is None:
+        mrp = getattr(product, 'mrp', None)
+    try:
+        retail = Decimal(str(mrp)) if mrp is not None else Decimal('0')
+    except Exception:
+        retail = Decimal('0')
+    if retail > 0:
+        return retail
+    return sellable_unit_price(product, variant)
+
+
+def default_sale_unit_price(product, variant=None) -> Decimal:
+    """
+    Price charged when the seller does not type an override.
+
+    Retail (MRP) by default; wholesale when MRP is unset.
+
+    Args:
+        product: Product row.
+        variant: Optional variant row.
+
+    Returns:
+        Decimal: Same as ``retail_unit_price``.
+    """
+    return retail_unit_price(product, variant)
 
 
 def sellable_unit_cost(product, variant=None) -> Decimal:

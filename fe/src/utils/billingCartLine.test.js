@@ -73,6 +73,19 @@ describe('billingCartLine', () => {
     expect(line.price).toBe(100);
     expect(line.validateStock).toBe(false);
     expect(line.mrp).toBe(100);
+    expect(line.wholesale_price).toBe(100);
+  });
+
+  it('buildBillingCartLine defaults charge to Retail (MRP) above wholesale', () => {
+    const line = buildBillingCartLine(
+      { id: 2, name: 'Zip', price: '400', mrp: '500' },
+      null,
+      { validateStock: false }
+    );
+    expect(line.wholesale_price).toBe(400);
+    expect(line.catalog_price).toBe(400);
+    expect(line.retail_price).toBe(500);
+    expect(line.price).toBe(500);
   });
 
   it('buildBillingCartLine reads effective_price from variant row when parent price empty', () => {
@@ -81,7 +94,9 @@ describe('billingCartLine', () => {
       { variant: { effective_price: '55', effective_mrp: '60', cost: '20' } }
     );
     expect(line.selling_price).toBe(55);
+    expect(line.wholesale_price).toBe(55);
     expect(line.mrp).toBe(60);
+    expect(line.price).toBe(60);
     expect(line.cost).toBe(20);
   });
 

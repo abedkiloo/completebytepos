@@ -1,7 +1,9 @@
 import {
+  defaultSaleUnitPrice,
   firstFiniteMoney,
   isSaleUnitPriceOverrideAllowed,
   lineCatalogFloor,
+  lineRetailPrice,
   saleUnitPriceOverrideError,
 } from './saleUnitPrice';
 
@@ -11,7 +13,15 @@ describe('saleUnitPrice', () => {
     expect(firstFiniteMoney()).toBeNaN();
   });
 
-  it('lineCatalogFloor prefers catalog_price over charged price', () => {
+  it('lineCatalogFloor prefers wholesale_price then catalog_price over charged price', () => {
+    expect(
+      lineCatalogFloor({
+        wholesale_price: 400,
+        catalog_price: 1800,
+        selling_price: 1800,
+        price: 17600,
+      })
+    ).toBe(400);
     expect(
       lineCatalogFloor({
         catalog_price: 1800,
@@ -23,7 +33,14 @@ describe('saleUnitPrice', () => {
     expect(lineCatalogFloor(null)).toBeNaN();
   });
 
-  it('allows charging catalog price or higher', () => {
+  it('lineRetailPrice and defaultSaleUnitPrice prefer MRP', () => {
+    expect(lineRetailPrice({ retail_price: 500, mrp: 480 })).toBe(500);
+    expect(lineRetailPrice({ mrp: 480, price: 400 })).toBe(480);
+    expect(defaultSaleUnitPrice({ mrp: 500, wholesale_price: 400 })).toBe(500);
+    expect(defaultSaleUnitPrice({ wholesale_price: 400, price: 400 })).toBe(400);
+  });
+
+  it('allows charging wholesale or higher (including below retail)', () => {
     expect(
       isSaleUnitPriceOverrideAllowed({
         catalogPrice: 20,
@@ -36,9 +53,15 @@ describe('saleUnitPrice', () => {
         requestedPrice: 50,
       })
     ).toBe(true);
+    expect(
+      isSaleUnitPriceOverrideAllowed({
+        catalogPrice: 400,
+        requestedPrice: 450,
+      })
+    ).toBe(true);
   });
 
-  it('blocks undercutting catalog price for cashiers', () => {
+  it('blocks undercutting wholesale for cashiers', () => {
     expect(
       isSaleUnitPriceOverrideAllowed({
         catalogPrice: 20,
@@ -52,10 +75,10 @@ describe('saleUnitPrice', () => {
         requestedPrice: 15,
         mayEditPricing: false,
       })
-    ).toMatch(/below the selling price/i);
+    ).toMatch(/below wholesale/i);
   });
 
-  it('blocks undercutting catalog price even for pricing editors', () => {
+  it('blocks undercutting wholesale even for pricing editors', () => {
     expect(
       isSaleUnitPriceOverrideAllowed({
         catalogPrice: 20,
@@ -69,7 +92,7 @@ describe('saleUnitPrice', () => {
         requestedPrice: 5,
         mayEditPricing: true,
       })
-    ).toMatch(/below the selling price/i);
+    ).toMatch(/below wholesale/i);
   });
 
   it('rejects negative prices', () => {

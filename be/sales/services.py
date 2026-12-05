@@ -26,6 +26,7 @@ from products.status_rules import get_operational_product, get_operational_varia
 from approvals.effective import approved_sellable_stock_quantity
 from products.stock_utils import (
     active_variant_stock_sum,
+    default_sale_unit_price,
     sellable_unit_price,
     sellable_unit_cost,
 )
@@ -339,14 +340,16 @@ class SaleService(BaseService):
 
             # Cross-layer cart qty → split sale lines (clear receipts) unless
             # the cashier overrode unit price (keep one line, stamp allocations).
+            # Each chunk still charges Retail (MRP) by default; wholesale is the floor.
             if (
                 layers_enabled()
                 and override is None
                 and len(plan) > 1
             ):
+                retail = default_sale_unit_price(product, variant)
                 for chunk in plan:
                     qty = int(chunk['quantity'])
-                    unit_price = Decimal(str(chunk['unit_sell_price']))
+                    unit_price = retail
                     unit_cost = Decimal(str(chunk['unit_cost']))
                     if product.track_stock and unit_cost <= 0:
                         raise ValidationError(
@@ -366,14 +369,13 @@ class SaleService(BaseService):
 
             if override is not None:
                 unit_price = sellable_unit_price(product, variant, override=override)
-            elif plan:
-                unit_price = Decimal(str(plan[0]['unit_sell_price']))
-                # Legacy variant products (feature off) often have parent price 0;
-                # fall back to catalog/min-variant sell price.
+            else:
+                # Default charge = Retail (MRP); wholesale when MRP is unset.
+                unit_price = default_sale_unit_price(product, variant)
+                if unit_price <= 0 and plan:
+                    unit_price = Decimal(str(plan[0]['unit_sell_price']))
                 if unit_price <= 0:
                     unit_price = sellable_unit_price(product, variant)
-            else:
-                unit_price = sellable_unit_price(product, variant)
 
             if plan:
                 total_cost = sum(

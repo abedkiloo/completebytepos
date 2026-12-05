@@ -50,7 +50,7 @@ describe('CorrectionSaleLines corrected selling price', () => {
     const priceInput = screen.getByLabelText(/Unit price for NO 5 Zipper/i);
     expect(priceInput).toHaveValue(17600);
     expect(priceInput).toHaveAttribute('min', '1800');
-    expect(screen.getByText(/List/i).textContent).toMatch(/1,?800/);
+    expect(screen.getByText(/Retail/i).textContent).toMatch(/1,?800/);
     expect(screen.getByText(/Custom price/i)).toBeInTheDocument();
   });
 

@@ -70,9 +70,9 @@ def validate_sale_unit_price_override(
     """
     Validate client-supplied unit_price on a sale line.
 
-    Anyone may charge the catalog selling price or higher (markup /
-    customer-specific rate). Nobody may undercut the catalog selling price
-    on a sale line — discounts belong elsewhere, not as a line override.
+    Default charge is Retail (MRP). The floor is Wholesale (today's catalog
+    selling price). Anyone may charge wholesale or higher (including below
+    MRP down to wholesale, or above MRP). Nobody may undercut wholesale.
     """
     from django.core.exceptions import ValidationError
 
@@ -88,11 +88,11 @@ def validate_sale_unit_price_override(
     if requested < 0:
         raise ValidationError('Unit price cannot be negative.')
 
-    catalog_price = Decimal(str(sellable_unit_price(product, variant)))
-    if requested < catalog_price:
+    wholesale = Decimal(str(sellable_unit_price(product, variant)))
+    if requested < wholesale:
         raise ValidationError(
-            'Unit price cannot be below the selling price. '
-            'Charge the catalog price or higher.'
+            'Unit price cannot be below the wholesale (selling) price. '
+            'Charge wholesale or higher.'
         )
 
 

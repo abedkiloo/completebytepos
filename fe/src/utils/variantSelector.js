@@ -242,16 +242,45 @@ export function getSellableStockForVariant(
   return Number.isFinite(variantStock) ? Math.max(0, variantStock) : 0;
 }
 
-export function getVariantDisplayPrice(product, selectedVariant) {
+/**
+ * Wholesale (selling) price for a selected variant / product.
+ */
+export function getVariantWholesalePrice(product, selectedVariant) {
   if (selectedVariant) {
     return (
       selectedVariant.effective_price ??
+      selectedVariant.selling_price ??
       selectedVariant.price ??
+      product?.selling_price ??
       product?.price ??
       0
     );
   }
-  return product?.price ?? 0;
+  return product?.selling_price ?? product?.price ?? 0;
+}
+
+/**
+ * Retail (MRP) for display / default charge; falls back to wholesale.
+ */
+export function getVariantRetailPrice(product, selectedVariant) {
+  const wholesale = getVariantWholesalePrice(product, selectedVariant);
+  if (selectedVariant) {
+    const retail =
+      selectedVariant.effective_mrp ??
+      selectedVariant.mrp ??
+      product?.mrp;
+    const n = parseFloat(retail);
+    if (Number.isFinite(n) && n > 0) return n;
+    return wholesale;
+  }
+  const retail = parseFloat(product?.mrp);
+  if (Number.isFinite(retail) && retail > 0) return retail;
+  return wholesale;
+}
+
+/** Default charged amount in the variant picker summary (Retail / MRP). */
+export function getVariantDisplayPrice(product, selectedVariant) {
+  return getVariantRetailPrice(product, selectedVariant);
 }
 
 /**
@@ -332,6 +361,8 @@ export function buildVariantCartPayload(
   );
 
   if (selectedVariant) {
+    const wholesale = parseFloat(getVariantWholesalePrice(product, selectedVariant)) || 0;
+    const retail = parseFloat(getVariantRetailPrice(product, selectedVariant)) || wholesale;
     return {
       ...product,
       variant_id: selectedVariant.id,
@@ -340,18 +371,29 @@ export function buildVariantCartPayload(
       size_id: normalizeFkId(selectedVariant.size) ?? selectedVariant.size_id,
       color: selectedVariant.color_name,
       color_id: normalizeFkId(selectedVariant.color) ?? selectedVariant.color_id,
-      price: parseFloat(
-        selectedVariant.effective_price || selectedVariant.price || product.price
-      ),
+      // Charged default = Retail (MRP); wholesale is the editable floor.
+      price: retail,
+      catalog_price: wholesale,
+      selling_price: wholesale,
+      wholesale_price: wholesale,
+      retail_price: retail,
+      mrp: retail,
       stock_quantity: stock === null ? null : stock,
       sku: selectedVariant.sku || product.sku || '',
       quantity: qty,
     };
   }
 
+  const wholesale = parseFloat(getVariantWholesalePrice(product, null)) || 0;
+  const retail = parseFloat(getVariantRetailPrice(product, null)) || wholesale;
   return {
     ...product,
-    price: parseFloat(product.price),
+    price: retail,
+    catalog_price: wholesale,
+    selling_price: wholesale,
+    wholesale_price: wholesale,
+    retail_price: retail,
+    mrp: retail,
     sku: product.sku || '',
     stock_quantity: stock === null ? null : stock ?? 0,
     quantity: qty,

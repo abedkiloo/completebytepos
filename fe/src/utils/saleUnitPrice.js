@@ -1,8 +1,12 @@
 /**
- * Sale-line unit price overrides (markup at or above catalog selling price).
- * Matches backend accounts.sensitive_edits.validate_sale_unit_price_override.
+ * Sale-line unit price rules (Retail MRP default, Wholesale floor).
  *
- * Anyone may raise the line price; nobody may go below the selling price.
+ * Matches backend ``validate_sale_unit_price_override`` + ``default_sale_unit_price``.
+ *
+ * - Retail = MRP (default charged amount)
+ * - Wholesale = catalog selling price (floor; may charge this or higher)
+ * - Seller may type any amount ≥ wholesale (below or above retail)
+ *
  * `mayEditPricing` is kept for call-site compatibility and ignored for the floor.
  */
 
@@ -30,26 +34,65 @@ export function firstFiniteMoney(...candidates) {
 }
 
 /**
- * Catalog selling-price floor for a POS/rectify cart line.
+ * Wholesale floor (catalog selling price) for a cart/load line.
  *
- * Prefers an explicit ``catalog_price`` stamped at hydrate, then catalog
- * ``selling_price``, and only then the charged ``price`` so a marked-up
- * line does not lock the floor at the charged amount.
+ * Prefers stamped ``wholesale_price`` / ``catalog_price``, then
+ * ``selling_price``, never the charged ``price`` alone when those exist.
  *
  * Args:
- *   item: Cart/holding line object (may be null).
+ *   item: Cart/holding/load line object (may be null).
  *
  * Returns:
- *   Finite catalog floor in major currency units, or NaN when missing.
+ *   Finite wholesale floor, or NaN when missing.
  */
 export function lineCatalogFloor(item) {
   if (!item || typeof item !== 'object') return NaN;
-  return firstFiniteMoney(item.catalog_price, item.selling_price, item.price);
+  return firstFiniteMoney(
+    item.wholesale_price,
+    item.catalog_price,
+    item.selling_price,
+    item.price
+  );
 }
 
 /**
- * Whether a requested unit price is allowed.
- * Must be a non-negative number at or above the catalog selling price.
+ * Retail (MRP) for a product or cart line.
+ *
+ * Args:
+ *   item: Product or line with optional ``mrp`` / ``retail_price`` /
+ *     ``effective_mrp``.
+ *
+ * Returns:
+ *   Finite retail amount, or NaN.
+ */
+export function lineRetailPrice(item) {
+  if (!item || typeof item !== 'object') return NaN;
+  return firstFiniteMoney(
+    item.retail_price,
+    item.mrp,
+    item.effective_mrp,
+    item.variant?.effective_mrp,
+    item.variant?.mrp
+  );
+}
+
+/**
+ * Default charged unit price: Retail (MRP), else wholesale.
+ *
+ * Args:
+ *   item: Product or line.
+ *
+ * Returns:
+ *   Finite default charge, or NaN.
+ */
+export function defaultSaleUnitPrice(item) {
+  const retail = lineRetailPrice(item);
+  if (Number.isFinite(retail) && retail > 0) return retail;
+  return lineCatalogFloor(item);
+}
+
+/**
+ * Whether a requested unit price is allowed (≥ wholesale floor).
  */
 export function isSaleUnitPriceOverrideAllowed({
   catalogPrice,
@@ -74,10 +117,10 @@ export function saleUnitPriceOverrideError({
     return 'Enter a valid unit price.';
   }
   if (!Number.isFinite(catalog)) {
-    return 'Catalog selling price is missing for this item.';
+    return 'Wholesale (selling) price is missing for this item.';
   }
   if (requested + 1e-9 < catalog) {
-    return `Unit price cannot be below the selling price (${catalog}).`;
+    return `Unit price cannot be below wholesale (${catalog}).`;
   }
   return null;
 }

@@ -655,13 +655,27 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
         product.stock_quantity !== undefined
           ? product.stock_quantity
           : product.variant?.stock_quantity ?? null;
+      const wholesale = parseFloat(
+        product.wholesale_price
+          ?? product.catalog_price
+          ?? product.selling_price
+          ?? product.price
+          ?? 0
+      );
+      const retailRaw = parseFloat(
+        product.retail_price ?? product.mrp ?? product.effective_mrp ?? 0
+      );
+      const retail = retailRaw > 0 ? retailRaw : wholesale;
       const newItem = {
         ...product,
         quantity: qtyToAdd,
-        price: parseFloat(product.price),
-        catalog_price: parseFloat(
-          product.catalog_price ?? product.selling_price ?? product.price ?? 0
-        ),
+        // Default charged = Retail (MRP); floor = wholesale selling price.
+        price: retail,
+        catalog_price: wholesale,
+        selling_price: wholesale,
+        wholesale_price: wholesale,
+        retail_price: retail,
+        mrp: retail,
         sku: product.sku || product.variant?.sku || '',
         stock_quantity: stock,
       };
@@ -694,9 +708,11 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
         toast.warning(`${product.name} is out of stock`);
         return;
       }
-      const salePrice = parseFloat(product.price ?? product.selling_price ?? 0);
-      if (!salePrice || salePrice <= 0) {
-        toast.warning(`${product.name} has no selling price yet. Ask a manager to set pricing.`);
+      const wholesale = parseFloat(
+        product.wholesale_price ?? product.selling_price ?? product.price ?? 0
+      );
+      if (!wholesale || wholesale <= 0) {
+        toast.warning(`${product.name} has no wholesale (selling) price yet. Ask a manager to set pricing.`);
         return;
       }
       if (shouldOpenVariantPicker(product)) {

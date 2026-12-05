@@ -641,7 +641,7 @@ describe('FieldLoadsPage', () => {
     await userEvent.type(screen.getByLabelText('Quantity of Cups'), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Record a field load sale' }));
     expect(fieldLoadsAPI.sell).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/below the selling price/i));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/below wholesale/i));
     await userEvent.clear(price);
     await userEvent.type(price, '75');
     await userEvent.clear(screen.getByLabelText('Amount received'));

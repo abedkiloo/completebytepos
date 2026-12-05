@@ -8,6 +8,8 @@ from products.models import Category, Product, ProductVariant, Size, Color
 from products.stock_utils import (
     active_variant_stock_sum,
     apply_catalog_variant_representation,
+    default_sale_unit_price,
+    retail_unit_price,
     sellable_stock_quantity,
     sellable_unit_cost,
     sellable_unit_price,
@@ -191,6 +193,22 @@ class SellableStockQuantityTests(TestCase):
             is_active=True,
         )
         self.assertEqual(sellable_unit_price(bare), Decimal('0'))
+
+    def test_retail_default_is_mrp_wholesale_is_selling(self):
+        """Corrected: default charge = MRP; floor = catalog selling price."""
+        self.product.mrp = Decimal('500')
+        self.product.price = Decimal('400')
+        self.product.save(update_fields=['mrp', 'price'])
+        self.assertEqual(sellable_unit_price(self.product), Decimal('400'))
+        self.assertEqual(retail_unit_price(self.product), Decimal('500'))
+        self.assertEqual(default_sale_unit_price(self.product), Decimal('500'))
+
+    def test_retail_falls_back_to_wholesale_when_mrp_missing(self):
+        self.product.mrp = Decimal('0')
+        self.product.price = Decimal('250')
+        self.product.save(update_fields=['mrp', 'price'])
+        self.assertEqual(retail_unit_price(self.product), Decimal('250'))
+        self.assertEqual(default_sale_unit_price(self.product), Decimal('250'))
 
     def test_variant_row_stock_quantity(self):
         size = Size.objects.create(name='L', code='L', is_active=True)

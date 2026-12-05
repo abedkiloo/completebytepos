@@ -427,10 +427,22 @@ const VariantSelector = ({
 
               {showSelectionSummary && (
                 <div className="mt-4 rounded-md bg-muted/40 p-4">
-                  <div className="text-base font-semibold">{formatCurrency(getVariantPrice())}</div>
+                  <div className="text-base font-semibold">
+                    Retail {formatCurrency(getVariantPrice())}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Wholesale{' '}
+                    {formatCurrency(
+                      selectedVariant
+                        ? (selectedVariant.effective_price
+                          ?? selectedVariant.price
+                          ?? product.price)
+                        : (product.selling_price ?? product.price)
+                    )}
+                  </div>
                   <div
                     className={cn(
-                      'text-sm',
+                      'mt-1 text-sm',
                       validateStock && stockDisplay === 0
                         ? 'text-destructive'
                         : 'text-muted-foreground'

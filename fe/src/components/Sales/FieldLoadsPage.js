@@ -921,8 +921,9 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
     const prices = {};
     load.lines.forEach((line) => {
       next[line.id] = line.quantity_returned ?? '';
-      const catalog = normalizeMoney(line.unit_price);
-      prices[line.id] = Number.isFinite(catalog) ? String(catalog) : '';
+      // Default charge = Retail (MRP / unit_price); wholesale is the floor.
+      const retail = normalizeMoney(line.retail_price ?? line.unit_price);
+      prices[line.id] = Number.isFinite(retail) ? String(retail) : '';
     });
     setReturns(next);
     setSaleQtys({});
@@ -938,10 +939,21 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
     const available = item.available ?? (Number(item.quantity_taken) - Number(item.quantity_sold || 0));
     const typed = Number(saleQtys[item.id]);
     const quantity = Number.isFinite(typed) && typed > 0 ? Math.min(Math.floor(typed), available) : 0;
-    const catalog = normalizeMoney(item.unit_price);
+    const wholesale = normalizeMoney(item.wholesale_price ?? item.unit_price);
+    const retail = normalizeMoney(item.retail_price ?? item.unit_price);
     const typedPrice = normalizeMoney(salePrices[item.id]);
-    const unitPrice = Number.isFinite(typedPrice) ? typedPrice : (Number.isFinite(catalog) ? catalog : 0);
-    return { item, available, quantity, catalog, unitPrice };
+    const unitPrice = Number.isFinite(typedPrice)
+      ? typedPrice
+      : (Number.isFinite(retail) ? retail : (Number.isFinite(wholesale) ? wholesale : 0));
+    return {
+      item,
+      available,
+      quantity,
+      catalog: Number.isFinite(wholesale) ? wholesale : 0,
+      retail: Number.isFinite(retail) ? retail : 0,
+      wholesale: Number.isFinite(wholesale) ? wholesale : 0,
+      unitPrice,
+    };
   });
   const chosen = saleRows.filter((row) => row.quantity > 0);
   const total = saleBasketTotal(chosen.map((row) => ({
@@ -979,8 +991,8 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
   /**
    * Set the charged unit price for one load line.
    *
-   * Catalog selling price is the floor. Blank restores the catalog value on
-   * submit validation. Values are stored as typed strings (0–12 chars).
+   * Wholesale (selling) price is the floor. Default is Retail (MRP). Blank
+   * restores retail on submit validation. Values are typed strings (0–12 chars).
    *
    * @param {number|string} lineId Load line id.
    * @param {string} next Raw input from the price field.
@@ -1092,7 +1104,7 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
           <div className="order-2 space-y-2 lg:order-1">
             <h3 className="text-sm font-semibold">Sell from this load</h3>
             <p className="text-sm text-muted-foreground">
-              Choose the customer first (checkout panel), then enter quantities for this sale. You may raise the unit price; you cannot go below the selling price. Leave other products blank. These pieces are already on the load.
+              Choose the customer first, then quantities. Charge starts at Retail (MRP). You may type Wholesale or any amount down to wholesale, or higher. Leave other products blank.
             </p>
             {saleRows.map((row) => (
               <div
@@ -1103,21 +1115,43 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
                   <p className="truncate text-sm font-medium">{row.item.product_name}</p>
                   <p className="text-xs text-muted-foreground">
                     {row.available} left
-                    {Number.isFinite(row.catalog) ? ` · sell from ${formatCurrency(row.catalog)}` : ''}
+                    {` · Retail ${formatCurrency(row.retail)} · Wholesale ${formatCurrency(row.wholesale)}`}
                   </p>
                 </div>
                 {row.available > 0 ? (
                   <>
-                    <label className="flex items-center gap-1">
-                      <span className="text-xs text-muted-foreground">@</span>
-                      <Input
-                        aria-label={`Unit price of ${row.item.product_name}`}
-                        className="h-9 w-20 px-1 text-right"
-                        inputMode="decimal"
-                        value={salePrices[row.item.id] ?? ''}
-                        onChange={(event) => setLinePrice(row.item.id, event.target.value)}
-                      />
-                    </label>
+                    <div className="flex flex-col gap-1">
+                      <label className="flex items-center gap-1">
+                        <span className="text-xs text-muted-foreground">Charge</span>
+                        <Input
+                          aria-label={`Unit price of ${row.item.product_name}`}
+                          className="h-9 w-20 px-1 text-right"
+                          inputMode="decimal"
+                          value={salePrices[row.item.id] ?? ''}
+                          onChange={(event) => setLinePrice(row.item.id, event.target.value)}
+                        />
+                      </label>
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[10px]"
+                          onClick={() => setLinePrice(row.item.id, String(row.retail))}
+                        >
+                          Retail
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[10px]"
+                          onClick={() => setLinePrice(row.item.id, String(row.wholesale))}
+                        >
+                          Wholesale
+                        </Button>
+                      </div>
+                    </div>
                     <div className="flex items-center gap-1">
                       <Button
                         type="button"
