@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 
 import { formatCurrency } from '../../utils/formatters';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import {
   Dialog,
   DialogContent,
@@ -62,13 +61,15 @@ export default function ReturnExpenseDialog({
         </DialogHeader>
         <label className="block space-y-1 text-sm" htmlFor="expense-return-reason">
           <span className="text-muted-foreground">Why are you returning it?</span>
-          <Input
+          <textarea
             id="expense-return-reason"
             data-testid="expense-return-reason"
             value={reason}
             maxLength={REASON_MAX}
+            rows={5}
             placeholder="For example, the receipt is missing"
             disabled={busy}
+            className="min-h-[7.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
             onChange={(event) => setReason(event.target.value.slice(0, REASON_MAX))}
           />
           <span className="block text-xs text-muted-foreground">{text.length}/{REASON_MAX}</span>

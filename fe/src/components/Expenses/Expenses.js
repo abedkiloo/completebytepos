@@ -281,11 +281,25 @@ const Expenses = () => {
   };
 
   const submitClaim = async () => {
+    const amount = String(claimForm.amount || '').trim();
+    const description = String(claimForm.description || '').trim();
+    if (!amount) {
+      toast.error('Enter the amount you spent.');
+      return;
+    }
+    if (!description) {
+      toast.error('Say what this was for.');
+      return;
+    }
+    if (description.length > 500) {
+      toast.error('Keep the description to 500 characters or less.');
+      return;
+    }
     setClaimSaving(true);
     try {
       await expensesAPI.claim({
-        amount: claimForm.amount,
-        description: claimForm.description.trim(),
+        amount,
+        description,
         expense_date: claimForm.expense_date,
         payment_method: claimForm.payment_method,
       });
@@ -296,8 +310,17 @@ const Expenses = () => {
       loadExpenses();
     } catch (error) {
       const data = error.response?.data;
-      const message = data?.error?.description || data?.error?.amount || data?.error || data?.detail || error.message;
-      toast.error(typeof message === 'string' ? message : 'Could not send this claim.');
+      const err = data?.error ?? data?.detail ?? data?.message;
+      let message = 'Could not send this claim.';
+      if (typeof err === 'string') {
+        message = err;
+      } else if (err && typeof err === 'object') {
+        const parts = Object.values(err).flat().filter(Boolean);
+        if (parts.length) message = parts.join(' ');
+      } else if (error.message) {
+        message = error.message;
+      }
+      toast.error(message);
     } finally {
       setClaimSaving(false);
     }
@@ -884,16 +907,28 @@ const Expenses = () => {
               <Input
                 data-testid="expense-claim-amount"
                 inputMode="decimal"
-                placeholder="Amount"
+                placeholder="Amount (KES)"
                 value={claimForm.amount}
                 onChange={(event) => setClaimForm((prev) => ({ ...prev, amount: event.target.value }))}
               />
-              <Input
-                data-testid="expense-claim-description"
-                placeholder="What was this for?"
-                value={claimForm.description}
-                onChange={(event) => setClaimForm((prev) => ({ ...prev, description: event.target.value }))}
-              />
+              <label className="block space-y-1 text-sm">
+                <span className="text-muted-foreground">What was this for?</span>
+                <textarea
+                  data-testid="expense-claim-description"
+                  placeholder="Trip, snack, fare — write the full details"
+                  value={claimForm.description}
+                  maxLength={500}
+                  rows={6}
+                  className="min-h-[9rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  onChange={(event) => setClaimForm((prev) => ({
+                    ...prev,
+                    description: event.target.value.slice(0, 500),
+                  }))}
+                />
+                <span className="block text-xs text-muted-foreground">
+                  {(claimForm.description || '').length}/500
+                </span>
+              </label>
               <Input
                 type="date"
                 data-testid="expense-claim-date"

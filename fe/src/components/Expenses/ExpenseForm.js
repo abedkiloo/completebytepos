@@ -460,8 +460,10 @@ const ExpenseForm = ({ expense, categories, onClose, onSave, onCategoryCreated }
                 name="description"
                 value={formData.description}
                 onChange={handleChange}
-                rows="3"
-                className={errors.description ? 'error' : ''}
+                rows="6"
+                maxLength={500}
+                placeholder="Write the full details — room to type"
+                className={`min-h-[9rem] w-full resize-y leading-relaxed ${errors.description ? 'error' : ''}`}
                 required
               />
               {errors.description && <span className="error-text">{errors.description}</span>}
@@ -526,8 +528,10 @@ const ExpenseForm = ({ expense, categories, onClose, onSave, onCategoryCreated }
                 name="notes"
                 value={formData.notes}
                 onChange={handleChange}
-                rows="2"
+                rows="4"
+                maxLength={300}
                 placeholder="Additional notes..."
+                className="min-h-[6rem] w-full resize-y leading-relaxed"
               />
             </div>
           </div>

@@ -295,7 +295,8 @@ export default function ExpenseCategories() {
                 <Label htmlFor="expense-cat-desc">Description</Label>
                 <textarea
                   id="expense-cat-desc"
-                  className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  rows={5}
+                  className="min-h-[7.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed"
                   value={form.description}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, description: e.target.value }))
