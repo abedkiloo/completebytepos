@@ -97,7 +97,7 @@ class ActiveHoldingRecoveryAPITestCase(APITestCase):
         response = self.client.get('/api/sales/active-holding/')
         self.assertIsNone(response.data.get('holding'))
         holding.refresh_from_db()
-        self.assertEqual(holding.status, 'cancelled')
+        self.assertEqual(holding.status, 'discarded')
 
     def test_stale_holding_purged_after_12_hours(self):
         holding = self.service.save_holding_sale(
@@ -109,7 +109,7 @@ class ActiveHoldingRecoveryAPITestCase(APITestCase):
         purged = self.service.purge_stale_holdings(self.user)
         self.assertEqual(purged, 1)
         holding.refresh_from_db()
-        self.assertEqual(holding.status, 'cancelled')
+        self.assertEqual(holding.status, 'discarded')
         response = self.client.get('/api/sales/active-holding/')
         self.assertIsNone(response.data.get('holding'))
 
@@ -192,4 +192,4 @@ class ActiveHoldingRecoveryAPITestCase(APITestCase):
         self.assertEqual(login_response.status_code, status.HTTP_200_OK)
 
         holding.refresh_from_db()
-        self.assertEqual(holding.status, 'cancelled')
+        self.assertEqual(holding.status, 'discarded')

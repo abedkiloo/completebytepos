@@ -1485,7 +1485,11 @@ class SaleViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         from utils.audit_events import log_holding_cancelled
 
         log_holding_cancelled(request, holding)
-        return Response({'message': 'Holding invoice cancelled.', 'sale_number': holding.sale_number})
+        return Response({
+            'message': 'Holding invoice discarded and removed from history.',
+            'sale_number': holding.sale_number,
+            'status': holding.status,
+        })
 
     @action(detail=True, methods=['post'], url_path='discard-returned')
     @transaction.atomic

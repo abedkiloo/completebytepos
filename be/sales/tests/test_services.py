@@ -735,8 +735,8 @@ class SaleServiceTestCase(TestCase):
             amount_paid=Decimal('0'),
             change=Decimal('0'),
         )
-        cancelled = self.service.cancel_holding_sale(holding)
-        self.assertEqual(cancelled.status, 'cancelled')
+        discarded = self.service.cancel_holding_sale(holding)
+        self.assertEqual(discarded.status, 'discarded')
 
     def test_prepare_sale_payment_rejects_underpayment(self):
         with self.assertRaises(ValidationError):

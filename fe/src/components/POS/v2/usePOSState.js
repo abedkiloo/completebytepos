@@ -575,9 +575,15 @@ export function usePOSState({ sendForApproval = false, resumeSaleId = null } = {
   const startNewSaleFromRecovery = useCallback(async () => {
     setRecoveryBusy(true);
     try {
-      const abandonId = cartRecovery?.holding?.id || holdingId;
-      // Returned corrections stay in the queue — only cancel ordinary drafts.
-      if (abandonId && !returnedSaleNotice) {
+      const holding = cartRecovery?.holding;
+      const abandonId = holding?.id || holdingId;
+      // Returned corrections stay in the queue — only purge ordinary drafts.
+      const isCorrection = Boolean(
+        returnedSaleNotice
+        || holding?.needs_salesperson_action
+        || holding?.rejection_reason
+      );
+      if (abandonId && !isCorrection) {
         try {
           await salesAPI.cancelHolding(abandonId);
         } catch {

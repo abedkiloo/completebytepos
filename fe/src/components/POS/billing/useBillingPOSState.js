@@ -425,11 +425,17 @@ export function useBillingPOSState({ resumeSaleId = null } = {}) {
     setRecoveryBusy(true);
     try {
       const holding = cartRecovery?.holding;
-      if (holding?.id) {
+      // Returned corrections stay in the queue — only purge ordinary drafts.
+      const isCorrection = Boolean(
+        returnedSaleNotice
+        || holding?.needs_salesperson_action
+        || holding?.rejection_reason
+      );
+      if (holding?.id && !isCorrection) {
         try {
           await salesAPI.cancelHolding(holding.id);
         } catch {
-          /* best effort */
+          /* best effort — draft may already be gone */
         }
       }
       recoveryResolvedRef.current = true;
@@ -444,7 +450,7 @@ export function useBillingPOSState({ resumeSaleId = null } = {}) {
     } finally {
       setRecoveryBusy(false);
     }
-  }, [cartRecovery]);
+  }, [cartRecovery, returnedSaleNotice]);
 
   useEffect(() => {
     loadCustomers();
@@ -684,7 +690,8 @@ export function useBillingPOSState({ resumeSaleId = null } = {}) {
   }, []);
 
   const clearCart = useCallback(async () => {
-    if (holdingId) {
+    // Do not purge returned-for-correction holdings from clear-cart.
+    if (holdingId && !returnedSaleNotice) {
       try {
         await salesAPI.cancelHolding(holdingId);
       } catch {
@@ -700,7 +707,7 @@ export function useBillingPOSState({ resumeSaleId = null } = {}) {
     setCorrectionSnapshot(null);
     setSelectedCustomer(WALK_IN_CUSTOMER);
     setCustomerQuery('');
-  }, [holdingId]);
+  }, [holdingId, returnedSaleNotice]);
 
   const checkout = useCallback(async (overrides = {}) => {
     if (submitting) return;

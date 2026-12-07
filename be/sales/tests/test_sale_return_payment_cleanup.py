@@ -113,9 +113,9 @@ class DetachSettlementUnitTests(TestCase):
     def test_cancel_holding_clears_tender_and_allocations(self):
         self.sale.status = 'holding'
         self.sale.save(update_fields=['status'])
-        cancelled = SaleService().cancel_holding_sale(self.sale)
-        self.assertEqual(cancelled.status, 'cancelled')
-        self.assertEqual(cancelled.amount_paid, Decimal('0'))
+        discarded = SaleService().cancel_holding_sale(self.sale)
+        self.assertEqual(discarded.status, 'discarded')
+        self.assertEqual(discarded.amount_paid, Decimal('0'))
         self.assertFalse(DebtSettlementAllocation.objects.filter(sale=self.sale).exists())
 
     def test_discard_clears_tender_and_allocations(self):
@@ -268,6 +268,6 @@ class CancelHoldingSecurityTests(SalesAPITestCase):
         res = self.client.post(f'/api/sales/{holding.id}/cancel-holding/', {}, format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         holding.refresh_from_db()
-        self.assertEqual(holding.status, 'cancelled')
+        self.assertEqual(holding.status, 'discarded')
         self.assertEqual(holding.amount_paid, Decimal('0'))
         self.assertEqual(holding.payment_reference, '')

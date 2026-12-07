@@ -629,7 +629,7 @@ class SaleService(BaseService):
         branch: Optional[Branch] = None,
         max_age=None,
     ) -> int:
-        """Cancel holding drafts older than max_age (default 12 hours)."""
+        """Purge (discard) holding drafts older than max_age (default 12 hours)."""
         max_age = max_age or HOLDING_MAX_AGE
         cutoff = timezone.now() - max_age
         qs = self.model.objects.filter(
@@ -641,13 +641,13 @@ class SaleService(BaseService):
             qs = qs.filter(branch=branch)
         from sales.sale_completion_approval import sale_needs_salesperson_action
 
-        cancelled = 0
+        purged = 0
         for holding in qs:
             if sale_needs_salesperson_action(holding):
                 continue
             self.cancel_holding_sale(holding)
-            cancelled += 1
-        return cancelled
+            purged += 1
+        return purged
 
     @transaction.atomic
     def save_holding_sale(
@@ -1736,32 +1736,46 @@ class SaleService(BaseService):
     @transaction.atomic
     def cancel_holding_sale(self, holding: Sale) -> Sale:
         """
-        Abandon a register draft so it is not a live or paid sale.
+        Abandon a register draft and purge it from sales history.
+
+        Used when the cashier declines “Resume previous sale?”, clears the
+        cart, or a stale holding ages out. Ordinary drafts become
+        ``discarded`` (hidden from default lists and the Cancelled tab).
+        Returned-for-correction holdings cannot be purged this way.
 
         Args:
             holding: Sale with ``status='holding'``.
 
         Returns:
-            Sale refreshed as ``cancelled`` with till tender cleared.
+            Sale refreshed as ``discarded`` with till tender cleared.
 
         Raises:
-            ValidationError: When the sale is not a holding draft.
+            ValidationError: Not a holding draft, or returned for correction.
 
         Side effects:
             Clears amount paid / change / payment reference, detaches any
-            settlement allocations, sets ``cancelled``, closes return notes.
+            settlement allocations, sets ``discarded``, closes return notes.
         """
         if holding.status != 'holding':
             raise ValidationError('Only holding invoices can be cancelled.')
         from sales.sale_completion_approval import (
             clear_sale_tender_fields,
             detach_sale_debt_settlement_allocations,
+            sale_needs_salesperson_action,
         )
+
+        if sale_needs_salesperson_action(holding):
+            raise ValidationError(
+                'This sale was returned for correction and cannot be removed '
+                'from the register. Continue the correction, or ask an admin '
+                'to permanently discard it.'
+            )
 
         detach_sale_debt_settlement_allocations(holding)
         clear_sale_tender_fields(holding)
         holding.refresh_from_db()
-        holding.status = 'cancelled'
+        # discarded = gone from history (Cancelled tab and default lists).
+        holding.status = 'discarded'
         holding.save(update_fields=['status', 'updated_at'])
         from daily_notes.approval_notice import complete_sale_return_notes
 
