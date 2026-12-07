@@ -340,6 +340,13 @@ class ExpenseViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         finalize_financial_create(self.request, instance)
 
     def perform_update(self, serializer):
+        from expenses.models import Expense
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        if getattr(serializer.instance, 'source', None) == Expense.SOURCE_PAYROLL:
+            raise DRFValidationError(
+                'Payroll salary expenses are read-only. Change the locked payroll run instead.'
+            )
         allow_finalized = _user_has_expenses_perm(self.request.user, 'update')
         prepare_financial_update(
             self.request,

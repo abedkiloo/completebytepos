@@ -691,9 +691,15 @@ def _user_may_self_approve_payroll(user) -> bool:
     return getattr(profile, 'role', None) in ('admin', 'super_admin')
 
 
+@transaction.atomic
 def approve_and_lock(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
     """
     Lock a pending payroll run (maker ≠ checker unless Admin/Super Admin).
+
+    Also mirrors the run as an approved Expenses row (source=payroll) so
+    salaries appear in the Expenses register. Trading profit still counts
+    locked payroll under Salaries only — payroll-sourced expenses are
+    excluded from the expenses total to avoid double-counting.
 
     Args:
         run: Must be ``pending_approval``.
@@ -724,6 +730,9 @@ def approve_and_lock(run: PayrollRun, *, user=None, request=None) -> PayrollRun:
     run.locked_at = timezone.now()
     run.locked_by = user
     run.save(update_fields=['status', 'locked_at', 'locked_by', 'updated_at'])
+    from expenses.payroll_sync import create_expense_for_locked_payroll
+
+    create_expense_for_locked_payroll(run, user=user)
     log_audit(
         request,
         'payroll_run_locked',

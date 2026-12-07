@@ -401,6 +401,11 @@ class ExpenseService(BaseService):
             raise ValidationError({'reason': 'A reason is required to void an expense.'})
         if expense.status == 'voided':
             raise ValidationError('This expense is already voided.')
+        if getattr(expense, 'source', None) == Expense.SOURCE_PAYROLL:
+            raise ValidationError(
+                'Payroll salary expenses cannot be voided here. '
+                'They stay linked to the locked payroll run.'
+            )
         if expense.status in ('approved', 'paid'):
             from accounting.reversal import reverse_source_documents
 

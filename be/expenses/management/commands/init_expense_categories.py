@@ -25,16 +25,27 @@ class Command(BaseCommand):
             {'name': 'Shipping & Delivery', 'description': 'Shipping costs, delivery charges'},
             {'name': 'Bank Charges', 'description': 'Bank fees, transaction charges'},
             {'name': 'Miscellaneous', 'description': 'Other expenses not categorized'},
+            {
+                'name': 'Salaries & Payroll',
+                'description': (
+                    'Locked payroll runs. Shown in Expenses; trading profit counts '
+                    'them under Salaries only (not again under Expenses).'
+                ),
+                'include_in_trading_profit': False,
+            },
         ]
         
         created_count = 0
         for cat_data in categories:
+            defaults = {
+                'description': cat_data['description'],
+                'is_active': True,
+            }
+            if 'include_in_trading_profit' in cat_data:
+                defaults['include_in_trading_profit'] = cat_data['include_in_trading_profit']
             category, created = ExpenseCategory.objects.get_or_create(
                 name=cat_data['name'],
-                defaults={
-                    'description': cat_data['description'],
-                    'is_active': True,
-                }
+                defaults=defaults,
             )
             if created:
                 created_count += 1

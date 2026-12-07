@@ -203,11 +203,16 @@ def _trading_expenses_qs(*, start, end, included: bool = True):
     Approved expenses filtered by category.include_in_trading_profit.
 
     Uncategorised expenses are treated as included (default contribute).
+    Payroll-sourced expenses (mirrored from locked salary runs) are always
+    excluded here — they are counted under the Salaries line instead so the
+    same payroll is never subtracted twice.
     """
     from django.db.models import Q
 
     # Aggregate-only path — no select_related (avoids useless JOINs at scale).
-    expenses_qs = Expense.objects.filter(status='approved')
+    expenses_qs = Expense.objects.filter(status='approved').exclude(
+        source=Expense.SOURCE_PAYROLL
+    )
     if included:
         expenses_qs = expenses_qs.filter(
             Q(category__isnull=True) | Q(category__include_in_trading_profit=True)

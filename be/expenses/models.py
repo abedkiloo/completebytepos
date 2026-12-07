@@ -63,6 +63,13 @@ class Expense(models.Model):
         ('voided', 'Voided'),
     ]
 
+    SOURCE_MANUAL = 'manual'
+    SOURCE_PAYROLL = 'payroll'
+    SOURCE_CHOICES = [
+        (SOURCE_MANUAL, 'Manual'),
+        (SOURCE_PAYROLL, 'Payroll'),
+    ]
+
     expense_number = models.CharField(max_length=50, unique=True, editable=False, db_index=True)
     branch = models.ForeignKey(
         'settings.Branch',
@@ -80,13 +87,32 @@ class Expense(models.Model):
         related_name='expenses'
     )
     amount = models.DecimalField(
-        max_digits=10,
+        max_digits=14,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.01'))]
     )
     description = models.TextField()
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHODS, default='cash')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    source = models.CharField(
+        max_length=20,
+        choices=SOURCE_CHOICES,
+        default=SOURCE_MANUAL,
+        db_index=True,
+        help_text=(
+            'manual = entered in Expenses. payroll = created when a payroll run '
+            'is approved/locked. Payroll rows show in Expenses but trading profit '
+            'counts them only under Salaries (not again under Expenses).'
+        ),
+    )
+    payroll_run = models.OneToOneField(
+        'payroll.PayrollRun',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='expense',
+        help_text='Set when source=payroll; one expense voucher per locked run.',
+    )
     vendor = models.CharField(max_length=200, blank=True, help_text='Vendor/Supplier name')
     receipt_number = models.CharField(max_length=100, blank=True)
     image = models.ImageField(

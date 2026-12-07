@@ -35,7 +35,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
     )
     image_url = serializers.SerializerMethodField()
     amount = serializers.DecimalField(
-        max_digits=10,
+        max_digits=14,
         decimal_places=2,
         min_value=Decimal('0.01'),
         error_messages=money_error_messages(allow_zero=False),
@@ -53,6 +53,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             'id', 'expense_number', 'category', 'category_name',
             'category_include_in_trading_profit',
             'amount', 'description', 'payment_method', 'status',
+            'source', 'payroll_run',
             'vendor', 'receipt_number', 'image', 'image_url', 'expense_date',
             'created_by', 'created_by_name', 'approved_by', 'approved_by_name',
             'manager_approved_by', 'manager_approved_by_name',
@@ -62,6 +63,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             'expense_number', 'status', 'approved_by', 'manager_approved_by',
             'created_at', 'updated_at',
             'image_url', 'needs_redo', 'is_claim',
+            'source', 'payroll_run',
         ]
 
     def get_category_include_in_trading_profit(self, obj):
@@ -148,10 +150,12 @@ class ExpenseListSerializer(serializers.ModelSerializer):
             'id', 'expense_number', 'category', 'category_name',
             'category_include_in_trading_profit',
             'amount', 'description', 'payment_method', 'status',
+            'source', 'payroll_run',
             'vendor', 'receipt_number', 'expense_date', 'image_url', 'notes',
             'needs_redo', 'is_claim',
             'created_by', 'created_by_name', 'created_at'
         ]
+        read_only_fields = ['source', 'payroll_run']
 
     def get_category_include_in_trading_profit(self, obj):
         if not obj.category_id:

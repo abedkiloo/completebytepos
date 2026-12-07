@@ -700,6 +700,9 @@ const Expenses = () => {
                       {expense.is_claim ? (
                         <div className="mt-1 text-xs text-muted-foreground">Claim</div>
                       ) : null}
+                      {expense.source === 'payroll' ? (
+                        <div className="mt-1 text-xs text-muted-foreground">From payroll</div>
+                      ) : null}
                     </DataTableCell>
                     <DataTableCell className="text-xs text-muted-foreground whitespace-nowrap">
                       {expense.category_include_in_trading_profit === false
@@ -831,7 +834,8 @@ const Expenses = () => {
                           <RefreshCw className="h-4 w-4" />
                         </Button>
                         )}
-                        {canEditExpense(expense, storeSettings, permissions) && (
+                        {expense.source !== 'payroll' &&
+                          canEditExpense(expense, storeSettings, permissions) && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -846,7 +850,9 @@ const Expenses = () => {
                           <Pencil className="h-4 w-4" />
                         </Button>
                         )}
-                        {canViewExpenses && expense.status !== 'voided' && (
+                        {canViewExpenses &&
+                          expense.source !== 'payroll' &&
+                          expense.status !== 'voided' && (
                         <Button
                           variant="ghost"
                           size="sm"
