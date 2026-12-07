@@ -328,6 +328,22 @@ class ExpenseViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         return queryset.filter(created_by=user)
 
     def perform_create(self, serializer):
+        """
+        Persist a new expense after maker-checker checks.
+
+        Args:
+            serializer: Validated ``ExpenseSerializer``.
+
+        Returns:
+            None. Sets ``serializer.instance`` via audited create.
+
+        Raises:
+            ValidationError: Maker-checker reason missing when required.
+        """
+        from approvals.financial_workflow import require_proposal_reason
+
+        # Refuse before INSERT so a missing reason does not leave an orphan row.
+        require_proposal_reason(self.request)
         branch = None
         if is_branch_support_enabled():
             branch = get_current_branch(self.request)

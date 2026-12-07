@@ -61,7 +61,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'expense_number', 'status', 'approved_by', 'manager_approved_by',
-            'created_at', 'updated_at',
+            'created_by', 'created_at', 'updated_at',
             'image_url', 'needs_redo', 'is_claim',
             'source', 'payroll_run',
         ]
