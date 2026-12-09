@@ -308,7 +308,7 @@ describe('SaleDetailDialog', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Return for correction/i }));
-    expect(screen.getByTestId('clear-payment-on-return')).toBeChecked();
+    expect(screen.getByTestId('clear-payment-on-return')).not.toBeChecked();
     fireEvent.change(screen.getByLabelText(/Reason/i), {
       target: { value: 'Wrong customer' },
     });
@@ -316,14 +316,14 @@ describe('SaleDetailDialog', () => {
     await waitFor(() => {
       expect(salesAPI.rejectComplete).toHaveBeenCalledWith(1, {
         rejection_reason: 'Wrong customer',
-        clear_payment: true,
+        clear_payment: false,
       });
     });
     expect(onReturned).toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('lets admin return without clearing payment when unchecked', async () => {
+  it('lets admin clear payment on return when checked', async () => {
     salesAPI.rejectComplete.mockResolvedValue({
       data: { id: 1, status: 'holding', needs_salesperson_action: true },
     });
@@ -339,7 +339,7 @@ describe('SaleDetailDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Return for correction/i }));
     fireEvent.click(screen.getByTestId('clear-payment-on-return'));
-    expect(screen.getByTestId('clear-payment-on-return')).not.toBeChecked();
+    expect(screen.getByTestId('clear-payment-on-return')).toBeChecked();
     fireEvent.change(screen.getByLabelText(/Reason/i), {
       target: { value: 'Wrong quantity' },
     });
@@ -347,7 +347,7 @@ describe('SaleDetailDialog', () => {
     await waitFor(() => {
       expect(salesAPI.rejectComplete).toHaveBeenCalledWith(1, {
         rejection_reason: 'Wrong quantity',
-        clear_payment: false,
+        clear_payment: true,
       });
     });
   });

@@ -512,18 +512,35 @@ def admin_return_sale_for_correction(
     *,
     user,
     reason: str,
-    clear_payment: bool = True,
+    clear_payment: bool = False,
 ) -> Sale:
     """Admin-only: send an approved or posted sale back to the seller for editing.
 
-    Till tender is always cleared after the correction fingerprint is stored so
-    Terminal never reopens a returned sale that still looks paid. ``clear_payment``
-    is kept for call-site compatibility and is ignored when False — payment must
-    leave with the return.
+    Args:
+        sale: Completed or awaiting_payment ``Sale`` to return for correction.
+        user: Admin/super-admin performing the return.
+        reason: Non-empty rejection/return reason (stripped).
+        clear_payment: When False (default), preserves the keyed ``amount_paid``
+            and ``payment_reference`` on the holding sale so POS/edit screens
+            pre-fill the previously paid amount and prevent double entry.
+            When True, zeroes ``amount_paid`` / ``change`` and clears
+            ``payment_reference``.
+
+    Returns:
+        The ``Sale`` now in ``holding`` status.
+
+    Raises:
+        ValidationError: Caller is not an admin, reason is blank, sale has
+            refunds, or sale status is not eligible.
+
+    Side effects:
+        Reverses stock/journal/accounting for completed sales, detaches debt
+        settlement allocations, records a rejected ``PendingChange`` with a
+        correction fingerprint, optionally clears tender fields, and notifies
+        the salesperson.
     """
     from approvals.permissions import user_has_admin_checker_override
 
-    del clear_payment  # always clear — hanging tender on returned sales is a bug
     if not user_has_admin_checker_override(user):
         raise ValidationError(ADMIN_OVERRIDE_REQUIRED)
     reason = (reason or '').strip()
@@ -552,7 +569,7 @@ def admin_return_sale_for_correction(
     fingerprint_source_status = previous
     sale.status = 'holding'
     sale.save(update_fields=['status', 'updated_at'])
-    # Fingerprint while the old tender is still on the sale, then always clear.
+    # Fingerprint while the old tender is still on the sale.
     record_rejected_sale_complete_change(
         sale,
         checker=user,
@@ -561,7 +578,8 @@ def admin_return_sale_for_correction(
     )
     # Completed path already detached via unpost; awaiting_payment still needs it.
     detach_sale_debt_settlement_allocations(sale)
-    clear_sale_tender_fields(sale)
+    if clear_payment:
+        clear_sale_tender_fields(sale)
     notify_sale_returned_for_correction(sale, user, reason)
     return sale
 def sale_can_be_permanently_discarded(sale: Sale) -> bool:

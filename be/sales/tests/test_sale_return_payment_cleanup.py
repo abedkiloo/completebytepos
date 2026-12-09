@@ -217,7 +217,8 @@ class AdminReturnClearsPaymentAPITests(SalesAPITestCase):
             'client_channel': 'web',
         }
 
-    def test_admin_return_clears_payment_by_default(self):
+    def test_corrected_admin_return_preserves_keyed_payment_by_default(self):
+        """Corrected: returning a paid sale for updates keeps amount_paid pre-filled."""
         created = self.client.post('/api/sales/', self._sale_payload(), format='json')
         self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
         sale_id = created.data['id']
@@ -228,7 +229,26 @@ class AdminReturnClearsPaymentAPITests(SalesAPITestCase):
         admin = self._admin_client()
         returned = admin.post(
             f'/api/sales/{sale_id}/reject-complete/',
-            {'rejection_reason': 'Fix tender'},
+            {'rejection_reason': 'Fix item qty'},
+            format='json',
+        )
+        self.assertEqual(returned.status_code, status.HTTP_200_OK, returned.data)
+        sale = Sale.objects.get(pk=sale_id)
+        self.assertEqual(sale.status, 'holding')
+        self.assertEqual(sale.amount_paid, Decimal('100.00'))
+
+    def test_admin_return_clears_payment_when_explicitly_requested(self):
+        created = self.client.post('/api/sales/', self._sale_payload(), format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
+        sale_id = created.data['id']
+        approve = self._manager_client().post(
+            f'/api/sales/{sale_id}/complete/', {}, format='json',
+        )
+        self.assertEqual(approve.status_code, status.HTTP_200_OK, approve.data)
+        admin = self._admin_client()
+        returned = admin.post(
+            f'/api/sales/{sale_id}/reject-complete/',
+            {'rejection_reason': 'Sale was not paid', 'clear_payment': True},
             format='json',
         )
         self.assertEqual(returned.status_code, status.HTTP_200_OK, returned.data)

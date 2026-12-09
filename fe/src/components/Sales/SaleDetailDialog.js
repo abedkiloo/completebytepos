@@ -94,7 +94,8 @@ export default function SaleDetailDialog({
   useEffect(() => {
     setShowReturn(false);
     setReturnReason('');
-    setClearPayment(Number(sale?.amount_paid || 0) > 0);
+    // Keep previously keyed payment by default so POS/edit pre-fills it and avoids double entry.
+    setClearPayment(false);
     setShowUnvoid(false);
     setUnvoidReason('');
     setShowDiscard(false);
