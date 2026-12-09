@@ -207,7 +207,7 @@
   }
 
   .slide-in-panel {
-    @apply relative flex h-screen max-h-[100dvh] w-2/3 max-w-[900px] flex-col overflow-hidden bg-background shadow-[-4px_0_20px_rgba(0,0,0,0.15)];
+    @apply relative flex h-[100dvh] max-h-[100dvh] w-2/3 max-w-[900px] flex-col overflow-hidden bg-background shadow-[-4px_0_20px_rgba(0,0,0,0.15)];
     animation: slideInFromRight 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -232,11 +232,11 @@
   }
 
   .slide-in-panel-footer {
-    @apply sticky bottom-0 flex shrink-0 justify-end gap-2 border-t border-border bg-muted/40 px-4 py-3 max-md:flex-col;
+    @apply sticky bottom-0 z-10 flex shrink-0 justify-end gap-2 border-t border-border bg-muted/40 px-4 py-3 max-md:flex-col-reverse;
   }
 
   .slide-in-panel-footer button {
-    @apply max-md:w-full;
+    @apply min-h-[2.5rem] max-md:w-full;
   }
 
   /* Scrollable dialog / modal form bodies (customer, etc.) */

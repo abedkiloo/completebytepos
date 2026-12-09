@@ -122,7 +122,7 @@ export default function RefundSaleDialog({ sale, open, onOpenChange, onSubmit, s
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             Void or refund sale {sale.sale_number}

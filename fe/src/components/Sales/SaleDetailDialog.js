@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, RotateCcw } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -90,6 +90,13 @@ export default function SaleDetailDialog({
   const [savingDate, setSavingDate] = useState(false);
   const [showMoveCustomer, setShowMoveCustomer] = useState(false);
   const [showMoveStaff, setShowMoveStaff] = useState(false);
+  const actionPanelRef = useRef(null);
+
+  useEffect(() => {
+    if (showReturn || showUnvoid || showDiscard) {
+      actionPanelRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [showReturn, showUnvoid, showDiscard]);
 
   useEffect(() => {
     setShowReturn(false);
@@ -254,7 +261,7 @@ export default function SaleDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-h-[92dvh] w-[calc(100vw-1rem)] max-w-lg overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5">
@@ -555,20 +562,25 @@ export default function SaleDetailDialog({
         ) : null}
 
         {canReturn && showReturn ? (
-          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+          <div
+            ref={actionPanelRef}
+            className="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-3 text-sm"
+          >
             <p className="font-semibold">Return this sale to the salesperson</p>
             <p className="text-muted-foreground">
               {sale.status === 'completed'
                 ? 'Stock, journal, and accounting for this sale will be reversed. After they edit it, the sale goes through approval again before it can affect stock and books.'
                 : 'The salesperson must change the sale, then send it for approval again.'}
             </p>
-            <Label htmlFor={`return-sale-${sale.id}`}>Reason</Label>
-            <Input
-              id={`return-sale-${sale.id}`}
-              value={returnReason}
-              onChange={(event) => setReturnReason(event.target.value)}
-              placeholder="Why should this sale be corrected?"
-            />
+            <div className="space-y-1">
+              <Label htmlFor={`return-sale-${sale.id}`}>1. Reason *</Label>
+              <Input
+                id={`return-sale-${sale.id}`}
+                value={returnReason}
+                onChange={(event) => setReturnReason(event.target.value)}
+                placeholder="Why should this sale be corrected?"
+              />
+            </div>
             <label
               className="flex items-start gap-2 text-sm"
               htmlFor={`clear-payment-${sale.id}`}
@@ -582,21 +594,33 @@ export default function SaleDetailDialog({
                 data-testid="clear-payment-on-return"
               />
               <span>
-                <span className="font-medium">Clear payment — sale was not paid</span>
+                <span className="font-medium">2. Clear payment — sale was not paid (optional)</span>
                 <span className="mt-0.5 block text-muted-foreground">
-                  Removes the recorded amount paid and customer payment effects. Terminal
-                  opens unpaid so it is not confirmed as paid by mistake.
+                  Leave unchecked to keep the keyed paid amount pre-filled so it is not entered twice.
                 </span>
               </span>
             </label>
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={returnForCorrection}
-              disabled={returning}
-            >
-              {returning ? 'Returning…' : 'Confirm return'}
-            </Button>
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => setShowReturn(false)}
+                disabled={returning}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                className="w-full sm:w-auto"
+                onClick={returnForCorrection}
+                disabled={returning}
+              >
+                {returning ? 'Returning…' : 'Confirm return'}
+              </Button>
+            </div>
           </div>
         ) : null}
 
@@ -670,8 +694,8 @@ export default function SaleDetailDialog({
           </div>
         ) : null}
 
-        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
-          <div className="flex flex-wrap items-center gap-1">
+        <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-between">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-1">
             {canRollback && saleIsRollbackable(sale) && onRollback ? (
               <span className="inline-flex items-center">
                 <Button variant="destructive" onClick={() => onRollback(sale)}>
@@ -755,11 +779,13 @@ export default function SaleDetailDialog({
               </Button>
             ) : null}
           </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>
               Close
             </Button>
-            {onPrint && !receiptBlocked ? <Button onClick={onPrint}>Print receipt</Button> : null}
+            {onPrint && !receiptBlocked ? (
+              <Button className="w-full sm:w-auto" onClick={onPrint}>Print receipt</Button>
+            ) : null}
           </div>
         </DialogFooter>
       </DialogContent>

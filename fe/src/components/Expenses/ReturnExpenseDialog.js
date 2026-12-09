@@ -50,7 +50,7 @@ export default function ReturnExpenseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92dvh] w-[calc(100vw-1rem)] overflow-y-auto p-4 sm:max-w-md sm:p-6">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -74,13 +74,14 @@ export default function ReturnExpenseDialog({
           />
           <span className="block text-xs text-muted-foreground">{text.length}/{REASON_MAX}</span>
         </label>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+        <DialogFooter className="flex-col-reverse gap-2 sm:flex-row">
+          <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             type="button"
             variant="destructive"
+            className="w-full sm:w-auto"
             data-testid="expense-return-confirm"
             disabled={busy || text.length < 1}
             onClick={() => onConfirm(text)}
