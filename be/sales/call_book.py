@@ -508,21 +508,23 @@ def location_filter_text(value: str | None) -> str:
     return _norm(value)[:LOCATION_TEXT_MAX]
 
 
-def _in_location(row: dict, county: str, sub_county: str) -> bool:
+def _in_location(row: dict, county: str, sub_county: str, ward: str = '') -> bool:
     """
-    True when a call-book row sits in the chosen county and sub-county.
+    True when a call-book row sits in the chosen county, sub-county, and ward.
 
     Args:
-        row: Call-book row with ``county`` and ``sub_county`` text.
+        row: Call-book row with ``county``, ``sub_county``, and ``ward`` text.
         county: Cleaned county filter from ``location_filter_text``, 0–100
             characters. Empty skips the county check.
         sub_county: Cleaned sub-county filter, 0–100 characters. Empty skips
             the sub-county check.
+        ward: Cleaned ward filter, 0–100 characters. Empty skips the ward
+            check.
 
     Returns:
         bool: True when every non-empty filter matches exactly, ignoring case.
-        A blank county or sub-county on the row never matches a non-empty
-        filter.
+        A blank county, sub-county, or ward on the row never matches a
+        non-empty filter.
 
     Raises:
         None.
@@ -531,25 +533,30 @@ def _in_location(row: dict, county: str, sub_county: str) -> bool:
         return False
     if sub_county and _norm(row.get('sub_county')) != sub_county:
         return False
+    if ward and _norm(row.get('ward')) != ward:
+        return False
     return True
 
 
 def _location_options(rows: list[dict]) -> list[dict]:
     """
-    County and sub-county choices for the call-centre location filter.
+    County, sub-county, and ward choices for the call-centre location filter.
 
     Built from callable rows only, so every choice has at least one customer
     who can be called. Names are shown as stored (trimmed). Matching ignores
     case.
 
     Args:
-        rows: Callable call-book rows. Each may carry ``county`` and
-            ``sub_county``. A row with a blank county adds no choice.
+        rows: Callable call-book rows. Each may carry ``county``,
+            ``sub_county``, and ``ward``. A row with a blank county adds no
+            choice.
 
     Returns:
         list[dict]: Sorted by county name. Each item has ``county`` (1–100
-        characters) and ``sub_counties`` (sorted names, 0–100 entries, each
-        1–100 characters). At most 100 counties. Blank sub-counties are not
+        characters), ``sub_counties`` (sorted names, 0–100 entries, each
+        1–100 characters), and ``wards_by_sub_county`` (dict mapping each
+        sub-county display name to its sorted ward names, 0–100 entries each).
+        At most 100 counties. Blank sub-counties and blank wards are not
         listed, but a county with only blank sub-counties still appears. No
         phone numbers and no customer names. No writes.
 
@@ -558,6 +565,7 @@ def _location_options(rows: list[dict]) -> list[dict]:
     """
     counties: dict[str, str] = {}
     subs: dict[str, dict[str, str]] = defaultdict(dict)
+    wards: dict[tuple[str, str], dict[str, str]] = defaultdict(dict)
     for row in rows:
         county = str(row.get('county') or '').strip()[:LOCATION_TEXT_MAX]
         if not county:
@@ -566,15 +574,29 @@ def _location_options(rows: list[dict]) -> list[dict]:
         counties.setdefault(key, county)
         sub = str(row.get('sub_county') or '').strip()[:LOCATION_TEXT_MAX]
         if sub:
-            subs[key].setdefault(_norm(sub), sub)
+            sub_key = _norm(sub)
+            subs[key].setdefault(sub_key, sub)
+            ward = str(row.get('ward') or '').strip()[:LOCATION_TEXT_MAX]
+            if ward:
+                wards[(key, sub_key)].setdefault(_norm(ward), ward)
     options = []
     for key in sorted(counties, key=lambda item: counties[item].lower())[:LOCATION_OPTION_MAX]:
-        names = sorted(subs[key].values(), key=str.lower)[:LOCATION_OPTION_MAX]
-        options.append({'county': counties[key], 'sub_counties': names})
+        sub_items = sorted(subs[key].items(), key=lambda item: item[1].lower())[:LOCATION_OPTION_MAX]
+        names = [display for _, display in sub_items]
+        wards_map = {}
+        for sub_key, sub_display in sub_items:
+            ward_names = sorted(wards[(key, sub_key)].values(), key=str.lower)[:LOCATION_OPTION_MAX]
+            if ward_names:
+                wards_map[sub_display] = ward_names
+        options.append({
+            'county': counties[key],
+            'sub_counties': names,
+            'wards_by_sub_county': wards_map,
+        })
     return options
 
 
-def build_call_book(*, today: date | None = None, scope: str = 'today', status: str = 'all', page: int = 1, page_size: int = PAGE_SIZE_DEFAULT, viewer_id: int | None = None, weekday: int | None = None, search: str | None = None, county: str | None = None, sub_county: str | None = None, include_locations: bool = False) -> dict:
+def build_call_book(*, today: date | None = None, scope: str = 'today', status: str = 'all', page: int = 1, page_size: int = PAGE_SIZE_DEFAULT, viewer_id: int | None = None, weekday: int | None = None, search: str | None = None, county: str | None = None, sub_county: str | None = None, ward: str | None = None, include_locations: bool = False) -> dict:
     """
     Build the shared book for one week.
 
@@ -771,17 +793,19 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
     today_rows = [row for row in rows if row['weekday'] == day.weekday()] if call_day else []
     loc_county = location_filter_text(county)
     loc_sub = location_filter_text(sub_county)
-    location_on = bool(loc_county or loc_sub)
+    loc_ward = location_filter_text(ward)
+    location_on = bool(loc_county or loc_sub or loc_ward)
     location_options = _location_options(rows) if include_locations else []
     if location_on:
-        # A place filter overrides the day schedule: every weekday is searched.
-        scoped = [row for row in rows if _in_location(row, loc_county, loc_sub)]
+        # A place filter overrides the day schedule and lists all customers
+        # (both called and not called) in that place across every weekday.
+        scoped = [row for row in rows if _in_location(row, loc_county, loc_sub, loc_ward)]
     else:
         scoped = today_rows if scope == 'today' else rows
-    if status == 'not_called':
-        scoped = [row for row in scoped if not row['called_this_week'] or row['call_later_due']]
-    elif status == 'called':
-        scoped = [row for row in scoped if row['called_this_week']]
+        if status == 'not_called':
+            scoped = [row for row in scoped if not row['called_this_week'] or row['call_later_due']]
+        elif status == 'called':
+            scoped = [row for row in scoped if row['called_this_week']]
     term = (search or '').strip()[:100]
     if term and location_on:
         scoped = [row for row in scoped if row.get('_match')]

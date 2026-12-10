@@ -132,16 +132,16 @@ class CallBookView(APIView):
               (not_called|called|all), ``page`` (1+), ``page_size`` (1–1000),
             optional ``weekday`` (0–4), and optional ``search`` (name, code,
             place, or phone, 0–100 characters). A search looks through the
-            whole week. Week totals stay the full book. Optional ``county``
-            and ``sub_county`` (each 0–100 characters, ignoring case) list
-            customers in that place from every weekday; they are honoured
-            only while the ``customers.location_filters`` feature is on,
-            and are ignored otherwise.
+            whole week. Week totals stay the full book.             Optional ``county``, ``sub_county``, and ``ward`` (each 0–100
+            characters, ignoring case) list all customers (both called and not
+            called) in that place from every weekday; they are honoured only
+            while the ``customers.location_filters`` feature is on, and are
+            ignored otherwise.
 
         Returns:
-            Response: Summary counts, ``locations`` (county and sub-county
-            choices, empty when the location feature is off), and one page of
-            rows. Weekend requests are forced to the week view. Phone numbers
+            Response: Summary counts, ``locations`` (county, sub-county, and
+            ward choices, empty when the location feature is off), and one page
+            of rows. Weekend requests are forced to the week view. Phone numbers
             appear only on rows the caller is allowed to dial.
 
         Raises:
@@ -167,6 +167,7 @@ class CallBookView(APIView):
             search=request.query_params.get('search') or '',
             county=(request.query_params.get('county') or '') if location_on else '',
             sub_county=(request.query_params.get('sub_county') or '') if location_on else '',
+            ward=(request.query_params.get('ward') or '') if location_on else '',
             include_locations=location_on,
         )
         return Response(payload)

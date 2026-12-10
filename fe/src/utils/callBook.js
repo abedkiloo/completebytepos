@@ -212,14 +212,44 @@ export function subCountiesForCounty(locations, county) {
 }
 
 /**
- * Short label for the chosen place, such as `Nairobi · Westlands`.
+ * Ward choices for one sub-county inside a county in the place filter.
+ *
+ * @param {Array<{county: string, wards_by_sub_county?: Record<string, string[]>}>|null|undefined} locations
+ *   County choices from the book (`locations`). At most 100 counties.
+ * @param {string} county Chosen county name, 0–100 characters. Blank returns [].
+ * @param {string} subCounty Chosen sub-county name, 0–100 characters. Blank returns [].
+ * @returns {string[]} Ward names for that sub-county, 0–100 names. Matching
+ *   ignores case. Empty when the county or sub-county is not in the list. No phone numbers.
+ */
+export function wardsForSubCounty(locations, county, subCounty) {
+  const countyKey = String(county || '').trim().toLowerCase();
+  const subKey = String(subCounty || '').trim().toLowerCase();
+  if (!countyKey || !subKey || !Array.isArray(locations)) return [];
+  const match = locations.find(
+    (item) => String(item?.county || '').trim().toLowerCase() === countyKey,
+  );
+  const wardsMap = match?.wards_by_sub_county;
+  if (!wardsMap || typeof wardsMap !== 'object') return [];
+  const entry = Object.entries(wardsMap).find(
+    ([name]) => String(name || '').trim().toLowerCase() === subKey,
+  );
+  if (!entry || !Array.isArray(entry[1])) return [];
+  return entry[1]
+    .map((name) => String(name || '').trim())
+    .filter(Boolean)
+    .slice(0, 100);
+}
+
+/**
+ * Short label for the chosen place, such as `Nairobi · Westlands · Parklands`.
  *
  * @param {string} county County name, 0–100 characters. Blank is skipped.
  * @param {string} [subCounty] Sub-county name, 0–100 characters. Blank is skipped.
- * @returns {string} Joined label, at most 205 characters. Empty when both are blank.
+ * @param {string} [ward] Ward name, 0–100 characters. Blank is skipped.
+ * @returns {string} Joined label, at most 310 characters. Empty when all are blank.
  */
-export function callPlaceLabel(county, subCounty = '') {
-  return [county, subCounty]
+export function callPlaceLabel(county, subCounty = '', ward = '') {
+  return [county, subCounty, ward]
     .map((value) => String(value || '').trim())
     .filter(Boolean)
     .join(' · ');

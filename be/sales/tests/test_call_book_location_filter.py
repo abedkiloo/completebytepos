@@ -147,9 +147,9 @@ class CallBookLocationUnitTests(SimpleTestCase):
         self.assertEqual(
             options,
             [
-                {'county': 'Kiambu', 'sub_counties': ['Kiambu Town']},
-                {'county': 'Mombasa', 'sub_counties': []},
-                {'county': 'Nairobi', 'sub_counties': ['Kasarani', 'Westlands']},
+                {'county': 'Kiambu', 'sub_counties': ['Kiambu Town'], 'wards_by_sub_county': {}},
+                {'county': 'Mombasa', 'sub_counties': [], 'wards_by_sub_county': {}},
+                {'county': 'Nairobi', 'sub_counties': ['Kasarani', 'Westlands'], 'wards_by_sub_county': {}},
             ],
         )
         self.assertNotIn('0718100', str(options))
@@ -209,7 +209,7 @@ class CallBookLocationBookTests(SuperAdminAPITestCase):
         )
         self.assertIn(target['customer_id'], _ids(located))
 
-    def test_status_still_applies_inside_the_chosen_place(self):
+    def test_place_filter_lists_all_customers_including_already_called(self):
         CustomerCall.objects.create(
             customer=self.shops['westlands'],
             called_by=self.admin,
@@ -217,13 +217,27 @@ class CallBookLocationBookTests(SuperAdminAPITestCase):
             outcome=CustomerCall.OUTCOME_CALLED,
             request_summary='Done',
         )
-        pending = self._book(scope='week', status='not_called', county='Nairobi', sub_county='Westlands')
-        self.assertEqual(_ids(pending), {self.shops['westlands_two'].id})
+        both = self._book(scope='week', status='not_called', county='Nairobi', sub_county='Westlands')
+        self.assertEqual(
+            _ids(both),
+            {self.shops['westlands'].id, self.shops['westlands_two'].id},
+        )
         everyone = self._book(scope='week', status='all', county='Nairobi', sub_county='Westlands')
         self.assertEqual(
             _ids(everyone),
             {self.shops['westlands'].id, self.shops['westlands_two'].id},
         )
+
+    def test_ward_narrows_within_sub_county(self):
+        book = self._book(
+            scope='week',
+            status='not_called',
+            county='Nairobi',
+            sub_county='Westlands',
+            ward='parklands',
+        )
+        self.assertEqual(_ids(book), {self.shops['westlands'].id})
+        self.assertEqual(book['count'], 1)
 
     def test_unknown_place_returns_nothing(self):
         book = self._book(scope='week', status='all', county='Nowhere County')
@@ -241,8 +255,19 @@ class CallBookLocationBookTests(SuperAdminAPITestCase):
         self.assertEqual(
             book['locations'],
             [
-                {'county': 'Kiambu', 'sub_counties': ['Kiambu Town']},
-                {'county': 'Nairobi', 'sub_counties': ['Kasarani', 'Westlands']},
+                {
+                    'county': 'Kiambu',
+                    'sub_counties': ['Kiambu Town'],
+                    'wards_by_sub_county': {'Kiambu Town': ['Ndumberi']},
+                },
+                {
+                    'county': 'Nairobi',
+                    'sub_counties': ['Kasarani', 'Westlands'],
+                    'wards_by_sub_county': {
+                        'Kasarani': ['Mwiki'],
+                        'Westlands': ['Kangemi', 'Parklands'],
+                    },
+                },
             ],
         )
         self.assertNotIn('No Phone', str(book['locations']))

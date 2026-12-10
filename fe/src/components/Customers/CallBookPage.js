@@ -21,6 +21,7 @@ import {
   daySubCountyLabel,
   outcomeLabel,
   subCountiesForCounty,
+  wardsForSubCounty,
   weekdayLabel,
 } from '../../utils/callBook';
 import { Badge } from '../ui/badge';
@@ -123,6 +124,7 @@ export default function CallBookPage() {
   /** Place filter: when set, the list covers every weekday in that place. */
   const [county, setCounty] = useState('');
   const [subCounty, setSubCounty] = useState('');
+  const [ward, setWard] = useState('');
   const [infoRow, setInfoRow] = useState(null);
   const [dayLogDate, setDayLogDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dayLog, setDayLog] = useState(null);
@@ -147,6 +149,7 @@ export default function CallBookPage() {
         search: debouncedSearch.trim() || undefined,
         county: county || undefined,
         sub_county: subCounty || undefined,
+        ward: ward || undefined,
       });
       setBook(data);
       if (bootDay.current) {
@@ -162,7 +165,7 @@ export default function CallBookPage() {
     } finally {
       setLoading(false);
     }
-  }, [day, page, debouncedSearch, county, subCounty]);
+  }, [day, page, debouncedSearch, county, subCounty, ward]);
 
   const loadDayLog = useCallback(async () => {
     setDayLogLoading(true);
@@ -206,7 +209,7 @@ export default function CallBookPage() {
   const summary = book?.summary;
   const markingOpen = Boolean(summary?.is_call_day);
   const locations = Array.isArray(book?.locations) ? book.locations : [];
-  const placeMode = Boolean(county || subCounty);
+  const placeMode = Boolean(county || subCounty || ward);
   const results = book?.results || [];
   const searching = Boolean(debouncedSearch.trim());
   const remaining = useMemo(
@@ -214,12 +217,12 @@ export default function CallBookPage() {
     [results],
   );
   const queue = useMemo(() => {
-    if (searching || view === 'week') return results;
+    if (searching || placeMode || view === 'week') return results;
     if (!pinnedId) return remaining;
     if (remaining.some((row) => row.customer_id === pinnedId)) return remaining;
     const pinned = results.find((row) => row.customer_id === pinnedId);
     return pinned ? [pinned, ...remaining] : remaining;
-  }, [searching, view, results, remaining, pinnedId]);
+  }, [searching, placeMode, view, results, remaining, pinnedId]);
   const listed = Number.isFinite(Number(book?.count)) ? Number(book.count) : queue.length;
   const pageCount = Math.max(1, Math.ceil(listed / DEFAULT_PAGE_SIZE));
   const currentIndex = Math.min(index, Math.max(queue.length - 1, 0));
@@ -262,24 +265,37 @@ export default function CallBookPage() {
   }, [view, markingOpen, current]);
 
   /**
-   * Choose a county. Clears the sub-county and returns to page 1.
+   * Choose a county. Clears the sub-county and ward, and returns to page 1.
    *
    * @param {string} value County name from the list, or '' for all counties.
    */
   const onCounty = (value) => {
     setCounty(value);
     setSubCounty('');
+    setWard('');
     setPage(1);
     setIndex(0);
   };
 
   /**
-   * Choose a sub-county inside the chosen county. Returns to page 1.
+   * Choose a sub-county inside the chosen county. Clears the ward and returns to page 1.
    *
    * @param {string} value Sub-county name, or '' for all sub-counties.
    */
   const onSubCounty = (value) => {
     setSubCounty(value);
+    setWard('');
+    setPage(1);
+    setIndex(0);
+  };
+
+  /**
+   * Choose a ward inside the chosen sub-county. Returns to page 1.
+   *
+   * @param {string} value Ward name, or '' for all wards.
+   */
+  const onWard = (value) => {
+    setWard(value);
     setPage(1);
     setIndex(0);
   };
@@ -347,6 +363,19 @@ export default function CallBookPage() {
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
+            <select
+              aria-label="Ward"
+              data-testid="call-book-ward"
+              value={ward}
+              disabled={!subCounty}
+              onChange={(event) => onWard(event.target.value)}
+              className="h-10 min-w-[10rem] rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+            >
+              <option value="">All wards</option>
+              {wardsForSubCounty(locations, county, subCounty).map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
             {placeMode && (
               <Button type="button" variant="outline" onClick={() => onCounty('')} data-testid="call-book-place-clear">
                 All places
@@ -355,7 +384,7 @@ export default function CallBookPage() {
           </div>
           {placeMode && (
             <p className="text-sm text-muted-foreground" data-testid="call-book-place-label">
-              {`Showing ${callPlaceLabel(county, subCounty)} from every day.`}
+              {`Showing ${callPlaceLabel(county, subCounty, ward)} from every day.`}
             </p>
           )}
         </div>
@@ -396,7 +425,7 @@ export default function CallBookPage() {
           dayLabel={weekdayLabel(day)}
           placeMode={placeMode}
           dayPlaces={placeMode
-            ? callPlaceLabel(county, subCounty)
+            ? callPlaceLabel(county, subCounty, ward)
             : daySubCountyLabel(
               (summary?.days || []).find((item) => item.weekday === day),
               12,

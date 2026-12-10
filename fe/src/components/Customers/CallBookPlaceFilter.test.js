@@ -85,8 +85,16 @@ const placeBook = {
   page: 1,
   page_size: 10,
   locations: [
-    { county: 'Kiambu', sub_counties: ['Kiambu Town'] },
-    { county: 'Nairobi', sub_counties: ['Westlands'] },
+    {
+      county: 'Kiambu',
+      sub_counties: ['Kiambu Town'],
+      wards_by_sub_county: { 'Kiambu Town': ['Ndumberi'] },
+    },
+    {
+      county: 'Nairobi',
+      sub_counties: ['Westlands'],
+      wards_by_sub_county: { Westlands: ['Kangemi', 'Parklands'] },
+    },
   ],
   results: [
     row(1, 'Westlands Shop', 'Nairobi', 'Westlands', 0),
@@ -139,27 +147,42 @@ describe('CallBookPage place filter', () => {
     render(<CallBookPage />);
     await screen.findByTestId('call-book-county');
     const sub = screen.getByTestId('call-book-sub-county');
+    const ward = screen.getByTestId('call-book-ward');
     expect(sub).toBeDisabled();
+    expect(ward).toBeDisabled();
 
     fireEvent.change(screen.getByTestId('call-book-county'), { target: { value: 'Nairobi' } });
     await waitFor(() => expect(sub).not.toBeDisabled());
+    expect(ward).toBeDisabled();
     expect(within(sub).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'All sub-counties',
       'Westlands',
     ]);
 
     fireEvent.change(sub, { target: { value: 'Westlands' } });
+    await waitFor(() => expect(ward).not.toBeDisabled());
+    expect(within(ward).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All wards',
+      'Kangemi',
+      'Parklands',
+    ]);
+
+    fireEvent.change(ward, { target: { value: 'Parklands' } });
     await waitFor(() => {
       expect(lastBookParams()).toEqual(
-        expect.objectContaining({ county: 'Nairobi', sub_county: 'Westlands' }),
+        expect.objectContaining({ county: 'Nairobi', sub_county: 'Westlands', ward: 'Parklands' }),
       );
     });
+    expect(screen.getByTestId('call-book-place-label')).toHaveTextContent(
+      'Showing Nairobi · Westlands · Parklands from every day.',
+    );
 
     fireEvent.click(screen.getByTestId('call-book-place-clear'));
     await waitFor(() => {
       expect(lastBookParams().county).toBeUndefined();
     });
     expect(lastBookParams().sub_county).toBeUndefined();
+    expect(lastBookParams().ward).toBeUndefined();
     expect(screen.queryByTestId('call-book-place-label')).not.toBeInTheDocument();
   });
 

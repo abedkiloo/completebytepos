@@ -1,8 +1,19 @@
-import { callPlaceLabel, subCountiesForCounty } from './callBook';
+import { callPlaceLabel, subCountiesForCounty, wardsForSubCounty } from './callBook';
 
 const locations = [
-  { county: 'Kiambu', sub_counties: ['Kiambu Town'] },
-  { county: 'Nairobi', sub_counties: ['Kasarani', 'Westlands'] },
+  {
+    county: 'Kiambu',
+    sub_counties: ['Kiambu Town'],
+    wards_by_sub_county: { 'Kiambu Town': ['Ndumberi'] },
+  },
+  {
+    county: 'Nairobi',
+    sub_counties: ['Kasarani', 'Westlands'],
+    wards_by_sub_county: {
+      Kasarani: ['Mwiki'],
+      Westlands: ['Kangemi', 'Parklands'],
+    },
+  },
 ];
 
 describe('call book place filter helpers', () => {
@@ -24,11 +35,20 @@ describe('call book place filter helpers', () => {
     expect(subCountiesForCounty([{ county: 'Mombasa', sub_counties: ['  ', ''] }], 'Mombasa')).toEqual([]);
   });
 
-  test('unit: place label joins the chosen county and sub-county', () => {
+  test('unit: place label joins the chosen county, sub-county, and ward', () => {
+    expect(callPlaceLabel('Nairobi', 'Westlands', 'Parklands')).toBe('Nairobi · Westlands · Parklands');
     expect(callPlaceLabel('Nairobi', 'Westlands')).toBe('Nairobi · Westlands');
     expect(callPlaceLabel('Nairobi', '')).toBe('Nairobi');
     expect(callPlaceLabel('  Nairobi  ')).toBe('Nairobi');
     expect(callPlaceLabel('', '')).toBe('');
+  });
+
+  test('unit: wards follow the chosen county and sub-county, ignoring case', () => {
+    expect(wardsForSubCounty(locations, 'nairobi', 'westlands')).toEqual(['Kangemi', 'Parklands']);
+    expect(wardsForSubCounty(locations, 'KIAMBU', 'kiambu town')).toEqual(['Ndumberi']);
+    expect(wardsForSubCounty(locations, 'Nairobi', '')).toEqual([]);
+    expect(wardsForSubCounty(locations, '', 'Westlands')).toEqual([]);
+    expect(wardsForSubCounty(locations, 'Nairobi', 'Unknown')).toEqual([]);
   });
 
   test('security: place helpers never return a phone number', () => {
