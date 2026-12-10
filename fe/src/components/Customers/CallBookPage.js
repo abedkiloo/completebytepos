@@ -13,12 +13,14 @@ import {
   callCoveragePercent,
   callDayPlanCounts,
   callDayPlanTicker,
+  callPlaceLabel,
   callerChangedLine,
   callerNamesLine,
   customerCategoryLabel,
   dayClaimBlockedLine,
   daySubCountyLabel,
   outcomeLabel,
+  subCountiesForCounty,
   weekdayLabel,
 } from '../../utils/callBook';
 import { Badge } from '../ui/badge';
@@ -118,6 +120,9 @@ export default function CallBookPage() {
   const [index, setIndex] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  /** Place filter: when set, the list covers every weekday in that place. */
+  const [county, setCounty] = useState('');
+  const [subCounty, setSubCounty] = useState('');
   const [infoRow, setInfoRow] = useState(null);
   const [dayLogDate, setDayLogDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dayLog, setDayLog] = useState(null);
@@ -140,6 +145,8 @@ export default function CallBookPage() {
         page_size: DEFAULT_PAGE_SIZE,
         weekday: day,
         search: debouncedSearch.trim() || undefined,
+        county: county || undefined,
+        sub_county: subCounty || undefined,
       });
       setBook(data);
       if (bootDay.current) {
@@ -155,7 +162,7 @@ export default function CallBookPage() {
     } finally {
       setLoading(false);
     }
-  }, [day, page, debouncedSearch]);
+  }, [day, page, debouncedSearch, county, subCounty]);
 
   const loadDayLog = useCallback(async () => {
     setDayLogLoading(true);
@@ -198,6 +205,8 @@ export default function CallBookPage() {
 
   const summary = book?.summary;
   const markingOpen = Boolean(summary?.is_call_day);
+  const locations = Array.isArray(book?.locations) ? book.locations : [];
+  const placeMode = Boolean(county || subCounty);
   const results = book?.results || [];
   const searching = Boolean(debouncedSearch.trim());
   const remaining = useMemo(
@@ -252,6 +261,29 @@ export default function CallBookPage() {
     };
   }, [view, markingOpen, current]);
 
+  /**
+   * Choose a county. Clears the sub-county and returns to page 1.
+   *
+   * @param {string} value County name from the list, or '' for all counties.
+   */
+  const onCounty = (value) => {
+    setCounty(value);
+    setSubCounty('');
+    setPage(1);
+    setIndex(0);
+  };
+
+  /**
+   * Choose a sub-county inside the chosen county. Returns to page 1.
+   *
+   * @param {string} value Sub-county name, or '' for all sub-counties.
+   */
+  const onSubCounty = (value) => {
+    setSubCounty(value);
+    setPage(1);
+    setIndex(0);
+  };
+
   return (
     <PageShell>
       <PageHeader
@@ -265,7 +297,7 @@ export default function CallBookPage() {
         <FilterButton active={view === 'queue'} onClick={() => setView('queue')} label="Call queue" />
         <FilterButton active={view === 'day-log'} onClick={() => setView('day-log')} label="Who called" />
       </div>
-      {!loading && summary && (
+      {!loading && summary && !placeMode && (
         <DayPlanTicker
           summary={summary}
           day={view === 'overview' && summary.is_call_day ? summary.weekday : day}
@@ -287,6 +319,47 @@ export default function CallBookPage() {
           data-testid="call-book-search"
         />
       </div>
+      {locations.length > 0 && (
+        <div className="space-y-2" data-testid="call-book-place-filter">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="County"
+              data-testid="call-book-county"
+              value={county}
+              onChange={(event) => onCounty(event.target.value)}
+              className="h-10 min-w-[10rem] rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="">All counties</option>
+              {locations.map((item) => (
+                <option key={item.county} value={item.county}>{item.county}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Sub-county"
+              data-testid="call-book-sub-county"
+              value={subCounty}
+              disabled={!county}
+              onChange={(event) => onSubCounty(event.target.value)}
+              className="h-10 min-w-[10rem] rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+            >
+              <option value="">All sub-counties</option>
+              {subCountiesForCounty(locations, county).map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+            {placeMode && (
+              <Button type="button" variant="outline" onClick={() => onCounty('')} data-testid="call-book-place-clear">
+                All places
+              </Button>
+            )}
+          </div>
+          {placeMode && (
+            <p className="text-sm text-muted-foreground" data-testid="call-book-place-label">
+              {`Showing ${callPlaceLabel(county, subCounty)} from every day.`}
+            </p>
+          )}
+        </div>
+      )}
       {loading && <p className="text-sm text-muted-foreground">Opening the book…</p>}
       {!loading && view === 'overview' && summary && (
         <Overview summary={summary} onOpenQueue={() => { setDay(summary.weekday); setView('queue'); }} />
@@ -321,10 +394,13 @@ export default function CallBookPage() {
           markingOpen={markingOpen}
           day={day}
           dayLabel={weekdayLabel(day)}
-          dayPlaces={daySubCountyLabel(
-            (summary?.days || []).find((item) => item.weekday === day),
-            12,
-          )}
+          placeMode={placeMode}
+          dayPlaces={placeMode
+            ? callPlaceLabel(county, subCounty)
+            : daySubCountyLabel(
+              (summary?.days || []).find((item) => item.weekday === day),
+              12,
+            )}
           onPrevious={() => setIndex((value) => Math.max(0, value - 1))}
           onSaved={() => {
             setPinnedId(null);
@@ -625,19 +701,23 @@ function outcomeTone(outcome) {
  * @param {number} props.total Remaining customers on the selected day.
  * @param {boolean} props.markingOpen False on Saturday and Sunday.
  * @param {string} props.dayLabel Weekday name.
- * @param {string} [props.dayPlaces] Sub-counties on this day, or empty.
+ * @param {string} [props.dayPlaces] Sub-counties on this day, or the chosen place.
+ * @param {boolean} [props.placeMode] True when a county or sub-county is chosen. The
+ *   list then spans every weekday, so the header says "Any day" and the single-day
+ *   ticker is hidden.
  * @param {Function} props.onPrevious Moves to the previous remaining customer.
  * @param {Function} props.onSaved Reloads after a record is saved.
  * @param {Function} props.onView Opens this customer's general information.
  */
-function Workspace({ summary, current, position, total, markingOpen, dayLabel, dayPlaces = '', day = 0, onPrevious, onSaved, onView }) {
-  const dayCounts = callDayPlanCounts(summary, day);
+function Workspace({ summary, current, position, total, markingOpen, dayLabel, dayPlaces = '', day = 0, placeMode = false, onPrevious, onSaved, onView }) {
+  const dayCounts = placeMode ? null : callDayPlanCounts(summary, day);
+  const cardDayLabel = placeMode && current ? weekdayLabel(current.weekday) : dayLabel;
   return (
     <section className="space-y-4 rounded-md border border-border p-3" data-testid="call-workspace">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Customer call workspace</p>
-          <p className="text-sm font-medium">{dayLabel}{dayPlaces ? ` · ${dayPlaces}` : ''}</p>
+          <p className="text-sm font-medium">{placeMode ? 'Any day' : dayLabel}{dayPlaces ? ` · ${dayPlaces}` : ''}</p>
           <p className="text-xs text-muted-foreground">
             {total ? `Current customer · ${position} of ${total}` : 'No customer matches'}
           </p>
@@ -662,7 +742,7 @@ function Workspace({ summary, current, position, total, markingOpen, dayLabel, d
       {current && (
         <CustomerCard
           row={current}
-          dayLabel={dayLabel}
+          dayLabel={cardDayLabel}
           markingOpen={markingOpen}
           canGoBack={position > 1}
           onPrevious={onPrevious}

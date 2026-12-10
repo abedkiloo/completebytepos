@@ -115,12 +115,15 @@ class CallSaveUnitOutlierTests(SuperAdminAPITestCase):
         )
         hold.expires_at = end_of_nairobi_day(THURSDAY)
         hold.save(update_fields=['expires_at'])
+        # THURSDAY is a fixed past date, so pin "now" inside the hold window
+        # instead of using the real clock.
+        inside_hold = hold.expires_at - timedelta(minutes=5)
         other = User.objects.create_user(username='call_unit_other', password='x')
         self.assertTrue(
-            _hold_blocks_other(hold=hold, now=timezone.now(), user_id=other.id)
+            _hold_blocks_other(hold=hold, now=inside_hold, user_id=other.id)
         )
         self.assertFalse(
-            _hold_blocks_other(hold=hold, now=timezone.now(), user_id=self.admin.id)
+            _hold_blocks_other(hold=hold, now=inside_hold, user_id=self.admin.id)
         )
 
     def test_unit_call_later_due_tolerates_naive_clock(self):

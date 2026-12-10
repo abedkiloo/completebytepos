@@ -188,3 +188,39 @@ export function dayClaimBlockedLine(hold) {
   const name = String(hold.held_by || 'Another staff member').trim() || 'Another staff member';
   return `${name} claimed this customer for today. Only one person can call them today.`;
 }
+
+/**
+ * Sub-county choices for one county in the place filter.
+ *
+ * @param {Array<{county: string, sub_counties?: string[]}>|null|undefined} locations
+ *   County choices from the book (`locations`). At most 100 counties.
+ * @param {string} county Chosen county name, 0–100 characters. Blank returns [].
+ * @returns {string[]} Sub-county names for that county, 0–100 names. Matching
+ *   ignores case. Empty when the county is not in the list. No phone numbers.
+ */
+export function subCountiesForCounty(locations, county) {
+  const key = String(county || '').trim().toLowerCase();
+  if (!key || !Array.isArray(locations)) return [];
+  const match = locations.find(
+    (item) => String(item?.county || '').trim().toLowerCase() === key,
+  );
+  if (!match || !Array.isArray(match.sub_counties)) return [];
+  return match.sub_counties
+    .map((name) => String(name || '').trim())
+    .filter(Boolean)
+    .slice(0, 100);
+}
+
+/**
+ * Short label for the chosen place, such as `Nairobi · Westlands`.
+ *
+ * @param {string} county County name, 0–100 characters. Blank is skipped.
+ * @param {string} [subCounty] Sub-county name, 0–100 characters. Blank is skipped.
+ * @returns {string} Joined label, at most 205 characters. Empty when both are blank.
+ */
+export function callPlaceLabel(county, subCounty = '') {
+  return [county, subCounty]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .join(' · ');
+}

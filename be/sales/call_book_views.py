@@ -25,6 +25,7 @@ from sales.call_book import (
     replace_plan,
     user_may_edit_call_plan,
 )
+from sales.customer_module_settings import customers_location_filters_enabled
 from settings.feature_permissions import RequireModuleFeature
 
 class _CallBookFeature(RequireModuleFeature):
@@ -131,12 +132,17 @@ class CallBookView(APIView):
               (not_called|called|all), ``page`` (1+), ``page_size`` (1–1000),
             optional ``weekday`` (0–4), and optional ``search`` (name, code,
             place, or phone, 0–100 characters). A search looks through the
-            whole week. Week totals stay the full book.
+            whole week. Week totals stay the full book. Optional ``county``
+            and ``sub_county`` (each 0–100 characters, ignoring case) list
+            customers in that place from every weekday; they are honoured
+            only while the ``customers.location_filters`` feature is on,
+            and are ignored otherwise.
 
         Returns:
-            Response: Summary counts and one page of rows. Weekend requests
-            are forced to the week view. Phone numbers appear only on rows
-            the caller is allowed to dial.
+            Response: Summary counts, ``locations`` (county and sub-county
+            choices, empty when the location feature is off), and one page of
+            rows. Weekend requests are forced to the week view. Phone numbers
+            appear only on rows the caller is allowed to dial.
 
         Raises:
             None. Missing feature or permission is a 403 from the permission
@@ -150,6 +156,7 @@ class CallBookView(APIView):
             page_size = int(request.query_params.get('page_size') or 100)
         except (TypeError, ValueError):
             page_size = 100
+        location_on = customers_location_filters_enabled()
         payload = build_call_book(
             scope=request.query_params.get('scope') or 'today',
             status=request.query_params.get('status') or 'all',
@@ -158,6 +165,9 @@ class CallBookView(APIView):
             viewer_id=request.user.id,
             weekday=_query_weekday(request.query_params.get('weekday')),
             search=request.query_params.get('search') or '',
+            county=(request.query_params.get('county') or '') if location_on else '',
+            sub_county=(request.query_params.get('sub_county') or '') if location_on else '',
+            include_locations=location_on,
         )
         return Response(payload)
 

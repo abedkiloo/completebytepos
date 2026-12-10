@@ -487,7 +487,94 @@ def _customer_matches_search(customer, search: str) -> bool:
     return any(variant in phone_digits for variant in _phone_search_variants(digits))
 
 
-def build_call_book(*, today: date | None = None, scope: str = 'today', status: str = 'all', page: int = 1, page_size: int = PAGE_SIZE_DEFAULT, viewer_id: int | None = None, weekday: int | None = None, search: str | None = None) -> dict:
+LOCATION_TEXT_MAX = 100
+LOCATION_OPTION_MAX = 100
+
+
+def location_filter_text(value: str | None) -> str:
+    """
+    Clean one county or sub-county filter from the request.
+
+    Args:
+        value: Raw query text. May be None or blank. Longer text is cut.
+
+    Returns:
+        str: Trimmed, lowercased text, 0–100 characters. Blank means that
+        level is not filtered.
+
+    Raises:
+        None.
+    """
+    return _norm(value)[:LOCATION_TEXT_MAX]
+
+
+def _in_location(row: dict, county: str, sub_county: str) -> bool:
+    """
+    True when a call-book row sits in the chosen county and sub-county.
+
+    Args:
+        row: Call-book row with ``county`` and ``sub_county`` text.
+        county: Cleaned county filter from ``location_filter_text``, 0–100
+            characters. Empty skips the county check.
+        sub_county: Cleaned sub-county filter, 0–100 characters. Empty skips
+            the sub-county check.
+
+    Returns:
+        bool: True when every non-empty filter matches exactly, ignoring case.
+        A blank county or sub-county on the row never matches a non-empty
+        filter.
+
+    Raises:
+        None.
+    """
+    if county and _norm(row.get('county')) != county:
+        return False
+    if sub_county and _norm(row.get('sub_county')) != sub_county:
+        return False
+    return True
+
+
+def _location_options(rows: list[dict]) -> list[dict]:
+    """
+    County and sub-county choices for the call-centre location filter.
+
+    Built from callable rows only, so every choice has at least one customer
+    who can be called. Names are shown as stored (trimmed). Matching ignores
+    case.
+
+    Args:
+        rows: Callable call-book rows. Each may carry ``county`` and
+            ``sub_county``. A row with a blank county adds no choice.
+
+    Returns:
+        list[dict]: Sorted by county name. Each item has ``county`` (1–100
+        characters) and ``sub_counties`` (sorted names, 0–100 entries, each
+        1–100 characters). At most 100 counties. Blank sub-counties are not
+        listed, but a county with only blank sub-counties still appears. No
+        phone numbers and no customer names. No writes.
+
+    Raises:
+        None.
+    """
+    counties: dict[str, str] = {}
+    subs: dict[str, dict[str, str]] = defaultdict(dict)
+    for row in rows:
+        county = str(row.get('county') or '').strip()[:LOCATION_TEXT_MAX]
+        if not county:
+            continue
+        key = _norm(county)
+        counties.setdefault(key, county)
+        sub = str(row.get('sub_county') or '').strip()[:LOCATION_TEXT_MAX]
+        if sub:
+            subs[key].setdefault(_norm(sub), sub)
+    options = []
+    for key in sorted(counties, key=lambda item: counties[item].lower())[:LOCATION_OPTION_MAX]:
+        names = sorted(subs[key].values(), key=str.lower)[:LOCATION_OPTION_MAX]
+        options.append({'county': counties[key], 'sub_counties': names})
+    return options
+
+
+def build_call_book(*, today: date | None = None, scope: str = 'today', status: str = 'all', page: int = 1, page_size: int = PAGE_SIZE_DEFAULT, viewer_id: int | None = None, weekday: int | None = None, search: str | None = None, county: str | None = None, sub_county: str | None = None, include_locations: bool = False) -> dict:
     """
     Build the shared book for one week.
 
@@ -506,15 +593,26 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
             day and status filters. A name, code, place, or phone searches
             the whole week, including customers already called. Phone digits
             match 07 and 254. Week totals in ``summary`` stay the full book.
+        county: Optional county, 0–100 characters, matched ignoring case.
+            Blank means no county filter. When county or sub-county is set,
+            the day schedule and ``scope`` are ignored: customers from every
+            weekday in that place are listed. ``status`` still applies.
+        sub_county: Optional sub-county, 0–100 characters, matched ignoring
+            case. Works alone or with ``county``. Same override as county.
+        include_locations: When True, ``locations`` lists the counties and
+            sub-counties of callable customers. When False it is empty.
+            The caller decides this from the location feature flag.
 
     Returns:
-        dict: ``summary`` counts plus ``results`` for this page. Customers
-        whose call-later time has been reached come first, earliest time
-        first. Then not-called shops that were missed last week, then other
-        not-called shops, dormant before at-risk. Each row includes phone,
-        place, this week's mark, every caller this week and last week, a
-        ``caller_changed`` flag, ``missed_last_week``, the callback time,
-        and whether that time has been reached. No side effects.
+        dict: ``summary`` counts, ``count`` (rows matching all filters),
+        ``locations`` (see ``include_locations``), and ``results`` for this
+        page. Customers whose call-later time has been reached come first,
+        earliest time first. Then not-called shops that were missed last
+        week, then other not-called shops, dormant before at-risk. Each row
+        includes phone, place, this week's mark, every caller this week and
+        last week, a ``caller_changed`` flag, ``missed_last_week``, the
+        callback time, and whether that time has been reached. No side
+        effects.
 
     Raises:
         None. Unknown scope/status fall back to today/all.
@@ -600,7 +698,7 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
         if not usable_phone(customer.phone):
             cannot_call += 1
             continue
-        weekday = weekday_for_customer(
+        customer_weekday = weekday_for_customer(
             customer,
             plans,
             settings_row.unlocated_weekday,
@@ -628,7 +726,7 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
             'ward': customer.ward or '',
             'buyer_segment': customer.buyer_segment or 'none',
             **_profile_fields(customer),
-            'weekday': weekday,
+            'weekday': customer_weekday,
             'called_this_week': call is not None,
             'outcome': call.outcome if call else '',
             'request_summary': call.request_summary if call else '',
@@ -671,15 +769,25 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
     callable_count = len(rows)
     called_count = sum(1 for row in rows if row['called_this_week'])
     today_rows = [row for row in rows if row['weekday'] == day.weekday()] if call_day else []
-    scoped = today_rows if scope == 'today' else rows
+    loc_county = location_filter_text(county)
+    loc_sub = location_filter_text(sub_county)
+    location_on = bool(loc_county or loc_sub)
+    location_options = _location_options(rows) if include_locations else []
+    if location_on:
+        # A place filter overrides the day schedule: every weekday is searched.
+        scoped = [row for row in rows if _in_location(row, loc_county, loc_sub)]
+    else:
+        scoped = today_rows if scope == 'today' else rows
     if status == 'not_called':
         scoped = [row for row in scoped if not row['called_this_week'] or row['call_later_due']]
     elif status == 'called':
         scoped = [row for row in scoped if row['called_this_week']]
     term = (search or '').strip()[:100]
-    if term:
+    if term and location_on:
+        scoped = [row for row in scoped if row.get('_match')]
+    elif term:
         scoped = [row for row in rows if row.get('_match')]
-    else:
+    elif not location_on:
         day_filter = _weekday_filter(weekday)
         if day_filter is not None:
             scoped = [
@@ -716,6 +824,7 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
         'count': total,
         'page': page,
         'page_size': page_size,
+        'locations': location_options,
         'results': page_rows,
     }
 
