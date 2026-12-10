@@ -9,6 +9,18 @@ export const DEBT_COLLECTION_ACTION = 'debt_collection';
 export const SALE_COMPLETE_ACTION = 'sale_complete';
 export const SALES_DESK_QUEUE_ACTIONS = [SALE_COMPLETE_ACTION, DEBT_COLLECTION_ACTION];
 
+/**
+ * Sale-side actions. Their Decisions live under Sale Approvals, not Approvals.
+ * Module-level constant so callers can pass it without re-rendering loops.
+ */
+export const SALE_DECISION_ACTION_TYPES = Object.freeze([
+  SALE_COMPLETE_ACTION,
+  'sale_refund',
+  'sale_rollback',
+  'sale_completed_edit',
+  'sale_backfill',
+]);
+
 /** Query params so Pending Approvals badge/list skip the sales desk queues. */
 export function pendingApprovalsExcludeParams() {
   return {

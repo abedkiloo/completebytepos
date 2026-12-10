@@ -310,6 +310,8 @@ class ExpenseViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             'status',
             'date_from',
             'date_to',
+            'decided_from',
+            'decided_to',
             'payment_method',
             'approved_by',
             'created_by',

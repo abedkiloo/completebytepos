@@ -16,11 +16,31 @@ from django.db import transaction
 from django.db.models import Q, Sum, Count, QuerySet
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from datetime import datetime, timedelta
 from .models import ExpenseCategory, Expense
 from settings.models import Branch
 from settings.utils import get_current_branch, is_branch_support_enabled
 from services.base import BaseService
+
+
+def _parse_iso_day(value: Any):
+    """
+    Parse a ``YYYY-MM-DD`` filter value.
+
+    Args:
+        value: Raw query value (any type); blank or invalid returns None.
+
+    Returns:
+        ``datetime.date`` or None. No writes.
+    """
+    cleaned = _clean_filter_value(value)
+    if not cleaned:
+        return None
+    try:
+        return parse_date(cleaned)
+    except ValueError:
+        return None
 
 
 def _clean_filter_value(value: Any) -> Optional[str]:
@@ -214,6 +234,15 @@ class ExpenseService(BaseService):
         date_to = _clean_filter_value(filters.get('date_to'))
         if date_to:
             queryset = queryset.filter(expense_date__lte=date_to)
+
+        # Decision-date filters (checker trail): when the expense row last changed,
+        # which is when it was approved or sent back. Invalid dates are ignored.
+        decided_from = _parse_iso_day(filters.get('decided_from'))
+        if decided_from is not None:
+            queryset = queryset.filter(updated_at__date__gte=decided_from)
+        decided_to = _parse_iso_day(filters.get('decided_to'))
+        if decided_to is not None:
+            queryset = queryset.filter(updated_at__date__lte=decided_to)
 
         # Payment method filter
         payment_method = _clean_filter_value(filters.get('payment_method'))

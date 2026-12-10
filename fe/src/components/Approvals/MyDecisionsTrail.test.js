@@ -254,5 +254,31 @@ describe('MyDecisionsTrail', () => {
       expect(screen.getByTestId('decisions-date-to')).toHaveValue('');
     });
   });
+
+  it('expense-only mode skips change decisions and filters expenses by decision date', async () => {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    render(<MyDecisionsTrail includeChanges={false} includeExpenses />);
+
+    await waitFor(() => {
+      expect(expensesAPI.list).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'approved',
+        decided_from: today,
+        decided_to: today,
+      }));
+    });
+    expect(pendingChangesAPI.myDecisions).not.toHaveBeenCalled();
+    expect(expensesAPI.list).not.toHaveBeenCalledWith(expect.objectContaining({ date_from: expect.anything() }));
+  });
+
+  it('sends excluded action types so Approvals skips sale decisions', async () => {
+    render(<MyDecisionsTrail excludeActionTypes={['sale_complete', 'sale_refund']} />);
+
+    await waitFor(() => {
+      expect(pendingChangesAPI.myDecisions).toHaveBeenCalledWith(
+        expect.objectContaining({ exclude_action_type: 'sale_complete,sale_refund' })
+      );
+    });
+  });
 });
 

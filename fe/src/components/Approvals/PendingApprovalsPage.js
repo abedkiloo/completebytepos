@@ -35,6 +35,7 @@ import {
 import {
   otherPendingApprovalRows,
   pendingApprovalsExcludeParams,
+  SALE_DECISION_ACTION_TYPES,
 } from '../../utils/saleApprovalsQueue';
 import { backfillRejectionSuccessMessage } from '../../utils/recordPastSaleBackfill';
 import { getActionHelp } from '../../utils/actionHelp';
@@ -569,7 +570,10 @@ export default function PendingApprovalsPage() {
       </div>
 
       {tab === TAB_HISTORY ? (
-        <MyDecisionsTrail includeExpenses />
+        <MyDecisionsTrail
+          excludeActionTypes={SALE_DECISION_ACTION_TYPES}
+          emptyDescription="Approved and returned product, stock, price, and collection requests appear here. Sales decisions are under Sales and expense decisions under Expenses."
+        />
       ) : loading ? (
         <PageLoading />
       ) : listItems.length === 0 ? (

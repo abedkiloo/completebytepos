@@ -167,11 +167,17 @@ class PendingChangeViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='decision-people')
     def decision_people(self, request):
-        """Distinct requesters and checkers for decision trail filters."""
-        self._require_checker(request)
+        """
+        Distinct requesters and checkers for decision trail filters.
+
+        Checkers see everyone. Everyone else only sees people on decisions
+        they made or actioned, so salespeople cannot list other staff.
+        """
         decided = PendingChange.objects.exclude(
             status=PendingChange.STATUS_PENDING
         ).filter(checked_by__isnull=False)
+        if not self._is_checker(request):
+            decided = decided.filter(Q(made_by=request.user) | Q(checked_by=request.user))
         requesters = (
             decided.filter(made_by__isnull=False)
             .values('made_by_id', 'made_by__username')
@@ -200,14 +206,21 @@ class PendingChangeViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='my-decisions')
     def my_decisions(self, request):
-        """Decided rows — all checkers by default; filter by date and people."""
-        self._require_checker(request)
+        """
+        Decided rows, newest first.
+
+        Checkers see every decision (filter by date, people, status, action).
+        Everyone else sees only decisions where they were the requester or the
+        checker, and cannot widen that by passing other user ids.
+        """
         qs = (
             PendingChange.objects.exclude(status=PendingChange.STATUS_PENDING)
             .filter(checked_by__isnull=False)
             .select_related('made_by', 'checked_by')
             .order_by('-checked_at', '-id')
         )
+        if not self._is_checker(request):
+            qs = qs.filter(Q(made_by=request.user) | Q(checked_by=request.user))
 
         scope = (request.query_params.get('scope') or 'all').strip().lower()
         checked_by_id = _parse_optional_int(request.query_params.get('checked_by'))
@@ -244,6 +257,10 @@ class PendingChangeViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(action_type=action_types[0])
         elif len(action_types) > 1:
             qs = qs.filter(action_type__in=action_types)
+
+        exclude_types = self._parse_exclude_action_types(request)
+        if exclude_types:
+            qs = qs.exclude(action_type__in=exclude_types)
 
         page = self.paginate_queryset(qs)
         if page is not None:

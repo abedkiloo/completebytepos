@@ -8,7 +8,7 @@ jest.mock('react-router-dom', () => ({
 
 import { MemoryRouter } from 'react-router-dom';
 import Expenses from './Expenses';
-import { expensesAPI } from '../../services/api';
+import { expensesAPI, pendingChangesAPI } from '../../services/api';
 
 jest.mock('../../services/api', () => ({
   expensesAPI: {
@@ -19,6 +19,10 @@ jest.mock('../../services/api', () => ({
     approve: jest.fn(),
     reject: jest.fn(),
     categories: { list: jest.fn() },
+  },
+  pendingChangesAPI: {
+    myDecisions: jest.fn(),
+    decisionPeople: jest.fn(),
   },
   storeSettingsAPI: { get: jest.fn() },
 }));
@@ -44,6 +48,8 @@ function asManager() {
 
 beforeEach(() => {
   localStorage.clear();
+  pendingChangesAPI.decisionPeople.mockResolvedValue({ data: { requesters: [], checkers: [] } });
+  pendingChangesAPI.myDecisions.mockResolvedValue({ data: { count: 0, results: [] } });
   expensesAPI.list.mockResolvedValue({ data: { results: [], count: 0 } });
   expensesAPI.statistics.mockResolvedValue({ data: { total_amount: 0, expense_count: 0, posted_total: 0 } });
   expensesAPI.categories.list.mockResolvedValue({ data: [] });
@@ -69,6 +75,23 @@ test('an employee sends a claim and does not see another phone', async () => {
   })));
   expect(JSON.stringify(expensesAPI.claim.mock.calls)).not.toContain('0711');
   expect(expensesAPI.statistics).not.toHaveBeenCalled();
+});
+
+test('expense decisions live under Expenses and default to today (decided date)', async () => {
+  asManager();
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  render(<MemoryRouter><Expenses /></MemoryRouter>);
+  fireEvent.click(await screen.findByTestId('expenses-decisions-tab'));
+  expect(await screen.findByTestId('my-decisions-trail')).toBeInTheDocument();
+  await waitFor(() => expect(expensesAPI.list).toHaveBeenCalledWith(expect.objectContaining({
+    status: 'approved',
+    show_all: 'true',
+    decided_from: today,
+    decided_to: today,
+  })));
+  // Approvals' change queue is not used by the expense Decisions view.
+  expect(pendingChangesAPI.myDecisions).not.toHaveBeenCalled();
 });
 
 test('a manager accepts a claim that is not theirs (pending admin)', async () => {

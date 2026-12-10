@@ -43,6 +43,8 @@ function todayLocalISODate() {
  */
 export default function MyDecisionsTrail({
   actionTypes = null,
+  excludeActionTypes = null,
+  includeChanges = true,
   includeExpenses = false,
   emptyTitle = 'No decisions yet',
   emptyDescription = 'When someone approves or rejects a request, it will show here with the time and any comments.',
@@ -87,23 +89,31 @@ export default function MyDecisionsTrail({
     };
   }, []);
 
+  // String keys keep the callback stable when callers pass inline arrays.
+  const actionTypesKey = Array.isArray(actionTypes) ? actionTypes.join(',') : '';
+  const excludeKey = Array.isArray(excludeActionTypes) ? excludeActionTypes.join(',') : '';
+
   const load = useCallback(async () => {
     setLoading(true);
-    const params = {
-      page,
-      page_size: pageSize,
-      scope: 'all',
-    };
-    if (statusFilter === DECISION_STATUS_APPROVED || statusFilter === DECISION_STATUS_REJECTED) {
-      params.status = statusFilter;
+    const tasks = [];
+
+    if (includeChanges) {
+      const params = {
+        page,
+        page_size: pageSize,
+        scope: 'all',
+      };
+      if (statusFilter === DECISION_STATUS_APPROVED || statusFilter === DECISION_STATUS_REJECTED) {
+        params.status = statusFilter;
+      }
+      if (actionTypesKey) params.action_type = actionTypesKey;
+      if (excludeKey) params.exclude_action_type = excludeKey;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (madeBy) params.made_by = madeBy;
+      if (checkedBy) params.checked_by = checkedBy;
+      tasks.push(pendingChangesAPI.myDecisions(params));
     }
-    if (Array.isArray(actionTypes) && actionTypes.length > 0) {
-      params.action_type = actionTypes.join(',');
-    }
-    if (dateFrom) params.date_from = dateFrom;
-    if (dateTo) params.date_to = dateTo;
-    if (madeBy) params.made_by = madeBy;
-    if (checkedBy) params.checked_by = checkedBy;
 
     const expenseStatuses = [];
     if (includeExpenses) {
@@ -111,7 +121,6 @@ export default function MyDecisionsTrail({
       else if (statusFilter === DECISION_STATUS_APPROVED) expenseStatuses.push('approved');
       else expenseStatuses.push('approved', 'rejected');
     }
-    const tasks = [pendingChangesAPI.myDecisions(params)];
     expenseStatuses.forEach((expenseStatus) => {
       const expenseParams = {
         status: expenseStatus,
@@ -119,20 +128,23 @@ export default function MyDecisionsTrail({
         page,
         page_size: pageSize,
       };
-      if (dateFrom) expenseParams.date_from = dateFrom;
-      if (dateTo) expenseParams.date_to = dateTo;
+      // Decision date (when approved or sent back), so "today" means decided today.
+      if (dateFrom) expenseParams.decided_from = dateFrom;
+      if (dateTo) expenseParams.decided_to = dateTo;
       if (madeBy) expenseParams.created_by = madeBy;
       if (expenseStatus === 'approved' && checkedBy) expenseParams.approved_by = checkedBy;
       tasks.push(expensesAPI.list(expenseParams));
     });
 
     const results = await Promise.allSettled(tasks);
+    const changeResult = includeChanges ? results[0] : null;
+    const expenseResults = includeChanges ? results.slice(1) : results;
     const decisions = [];
     let decisionCount = 0;
     let expenseCount = 0;
 
-    if (results[0]?.status === 'fulfilled') {
-      let data = results[0].value.data;
+    if (changeResult?.status === 'fulfilled') {
+      const data = changeResult.value.data;
       const list = Array.isArray(data) ? data : data?.results || [];
       decisionCount = Array.isArray(data)
         ? list.length
@@ -140,7 +152,7 @@ export default function MyDecisionsTrail({
       decisions.push(...list.map(formatMyDecisionRow));
     }
 
-    results.slice(1).forEach((result) => {
+    expenseResults.forEach((result) => {
       if (result?.status !== 'fulfilled') return;
       const data = result.value.data;
       const expenses = data?.results || (Array.isArray(data) ? data : []);
@@ -150,7 +162,7 @@ export default function MyDecisionsTrail({
       }
     });
 
-    if (results.every((r) => r.status === 'rejected')) {
+    if (results.length > 0 && results.every((r) => r.status === 'rejected')) {
       toast.error('Could not load approval history');
       setRows([]);
       setTotalCount(0);
@@ -165,10 +177,12 @@ export default function MyDecisionsTrail({
     }
     setLoading(false);
   }, [
-    actionTypes,
+    actionTypesKey,
+    excludeKey,
     checkedBy,
     dateFrom,
     dateTo,
+    includeChanges,
     includeExpenses,
     madeBy,
     page,

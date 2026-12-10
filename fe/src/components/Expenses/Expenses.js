@@ -41,6 +41,7 @@ import {
   resubmitSuccessMessage,
 } from '../../utils/approvalReturn';
 import { readExpenseNotes } from '../../utils/approvalDecisions';
+import MyDecisionsTrail from '../Approvals/MyDecisionsTrail';
 import HelpHint from '../Shared/HelpHint';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -104,6 +105,7 @@ const Expenses = () => {
     posted_total: 0,
   });
   const [totalsError, setTotalsError] = useState('');
+  const [view, setView] = useState('expenses');
   const [filters, setFilters] = useState(() => filtersFromSearchParams(searchParams));
   const [period, setPeriod] = useState(() => {
     const initial = filtersFromSearchParams(searchParams);
@@ -472,6 +474,52 @@ const Expenses = () => {
       ? `${filters.date_from} → ${filters.date_to}`
       : 'selected dates';
 
+  const canOpenDecisions = canViewExpenses || canClaim || canCreateExpense;
+  const viewTabs = canOpenDecisions ? (
+    <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Expenses views">
+      <Button
+        type="button"
+        size="sm"
+        role="tab"
+        aria-selected={view === 'expenses'}
+        variant={view === 'expenses' ? 'default' : 'outline'}
+        onClick={() => setView('expenses')}
+      >
+        Expenses
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        role="tab"
+        aria-selected={view === 'decisions'}
+        variant={view === 'decisions' ? 'default' : 'outline'}
+        onClick={() => setView('decisions')}
+        data-testid="expenses-decisions-tab"
+      >
+        Decisions
+      </Button>
+    </div>
+  ) : null;
+
+  if (view === 'decisions' && canOpenDecisions) {
+    // Expense decisions live here, not on Approvals. Salespeople see only rows they raised.
+    return (
+      <PageShell>
+        <PageHeader
+          title="Expenses"
+          description="Expenses that were approved or sent back. Filter by date (defaults to today) or person."
+        />
+        {viewTabs}
+        <MyDecisionsTrail
+          includeChanges={false}
+          includeExpenses
+          emptyTitle="No expense decisions"
+          emptyDescription="Approved and returned expenses appear here with the time and any checker comment."
+        />
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell>
         <PageHeader
@@ -507,6 +555,8 @@ const Expenses = () => {
             </Button>
           )}
         </PageHeader>
+
+        {viewTabs}
 
         {categories.length === 0 && (
           <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">

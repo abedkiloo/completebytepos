@@ -316,3 +316,84 @@ class MyDecisionsAPITests(ManagerAPITestCase):
         self.assertIn(self.sales.id, [p['id'] for p in people.data['requesters']])
         self.assertIn(self.sales.id, [p['id'] for p in people.data['checkers']])
         self.assertNotIn(self.other_manager.id, [p['id'] for p in people.data['checkers']])
+
+    def test_my_decisions_exclude_action_types(self):
+        """Approvals tab drops sale actions so only other items remain (CSV or repeated)."""
+        product = self._make_decision(
+            checker=self.manager_user,
+            status_value=PendingChange.STATUS_APPROVED,
+        )
+        sale = self._make_decision(
+            checker=self.manager_user,
+            status_value=PendingChange.STATUS_APPROVED,
+            action_type=ACTION_SALE_COMPLETE,
+        )
+
+        csv_resp = self.client.get(
+            '/api/approvals/pending-changes/my-decisions/',
+            {'exclude_action_type': ACTION_SALE_COMPLETE},
+        )
+        self.assertEqual(csv_resp.status_code, status.HTTP_200_OK, csv_resp.data)
+        csv_ids = {r['id'] for r in csv_resp.data['results']}
+        self.assertIn(product.id, csv_ids)
+        self.assertNotIn(sale.id, csv_ids)
+
+        repeated = self.client.get(
+            '/api/approvals/pending-changes/my-decisions/?exclude_action_type=sale_complete&exclude_action_type=product_price',
+        )
+        self.assertEqual(repeated.status_code, status.HTTP_200_OK, repeated.data)
+        self.assertEqual(repeated.data['results'], [])
+
+    def test_salesperson_decision_people_hides_unrelated_staff(self):
+        """Salespeople must not list requesters/checkers from decisions they were not part of."""
+        outsider = User.objects.create_user('dec_outsider', password='x')
+        UserProfile.objects.create(
+            user=outsider,
+            role='cashier',
+            custom_role=Role.objects.get(name=ROLE_SALES),
+            is_active=True,
+        )
+        PendingChange.objects.create(
+            action_type=ACTION_PRODUCT_PRICE,
+            entity_type='products.Product',
+            entity_id='77',
+            entity_repr='Outsider item',
+            original_values={},
+            proposed_values={'price': '3'},
+            reason='x',
+            status=PendingChange.STATUS_APPROVED,
+            made_by=outsider,
+            checked_by=self.other_manager,
+            checked_at=timezone.now(),
+        )
+
+        client = self.client.__class__()
+        token = RefreshToken.for_user(self.sales)
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+        people = client.get('/api/approvals/pending-changes/decision-people/')
+        self.assertEqual(people.status_code, status.HTTP_200_OK)
+        requester_ids = {p['id'] for p in people.data['requesters']}
+        checker_ids = {p['id'] for p in people.data['checkers']}
+        self.assertNotIn(outsider.id, requester_ids)
+        self.assertNotIn(self.other_manager.id, checker_ids)
+
+    def test_salesperson_my_decisions_ignores_other_user_ids(self):
+        """Passing another user's id cannot reveal decisions the salesperson is not part of."""
+        outsider_decision = self._make_decision(
+            checker=self.other_manager,
+            status_value=PendingChange.STATUS_APPROVED,
+        )
+        client = self.client.__class__()
+        token = RefreshToken.for_user(self.sales)
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+        # The sales user is the requester here, so the row is theirs and visible.
+        mine = client.get('/api/approvals/pending-changes/my-decisions/')
+        self.assertEqual(mine.status_code, status.HTTP_200_OK)
+        self.assertIn(outsider_decision.id, [r['id'] for r in mine.data['results']])
+
+        forged = client.get(
+            '/api/approvals/pending-changes/my-decisions/',
+            {'checked_by': self.other_manager.id, 'made_by': self.manager_user.id},
+        )
+        self.assertEqual(forged.status_code, status.HTTP_200_OK)
+        self.assertEqual(forged.data['results'], [])

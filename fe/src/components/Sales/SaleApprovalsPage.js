@@ -33,6 +33,7 @@ import {
   collectionAmount,
   collectionMethod,
   pendingDebtCollectionParams,
+  SALE_DECISION_ACTION_TYPES,
   saleApprovalsEmpty,
   userCanApproveDebtCollections,
   userCanOpenSaleApprovals,
@@ -430,7 +431,7 @@ export default function SaleApprovalsPage() {
 
   const historyActionTypes = useMemo(() => {
     const types = [];
-    if (canSales) types.push('sale_complete');
+    if (canSales) types.push(...SALE_DECISION_ACTION_TYPES);
     if (canCollections) types.push('debt_collection');
     return types;
   }, [canSales, canCollections]);
