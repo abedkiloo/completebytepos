@@ -275,7 +275,7 @@ class ExpenseService(BaseService):
             # if they also hold manager rights — still allowed as final gate).
         else:
             validate_checker_not_maker(approved_by, expense.created_by_id)
-            if expense.status != 'pending':
+            if expense.status not in ('pending', 'pending_admin'):
                 raise ValidationError('Only pending expenses can be approved.')
 
         expense.status = 'approved'
@@ -332,7 +332,7 @@ class ExpenseService(BaseService):
                 )
         else:
             validate_checker_not_maker(rejected_by, expense.created_by_id)
-            if expense.status != 'pending':
+            if expense.status not in ('pending', 'pending_admin'):
                 raise ValidationError('Only pending expenses can be returned to the requester.')
         expense.status = 'rejected'
         note = f'[Rejected by {getattr(rejected_by, "username", "checker")}] {reason}'

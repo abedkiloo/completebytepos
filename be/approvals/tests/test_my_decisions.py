@@ -251,9 +251,68 @@ class MyDecisionsAPITests(ManagerAPITestCase):
         self.assertIn(self.manager_user.id, checker_ids)
         self.assertIn(self.other_manager.id, checker_ids)
 
-    def test_sales_cannot_open_my_decisions(self):
+    def test_sales_only_sees_own_or_actioned_decisions(self):
+        other_sales = User.objects.create_user('dec_other_sales', password='x')
+        UserProfile.objects.create(
+            user=other_sales,
+            role='cashier',
+            custom_role=Role.objects.get(name=ROLE_SALES),
+            is_active=True,
+        )
+        made_by_sales = self._make_decision(
+            checker=self.manager_user,
+            status_value=PendingChange.STATUS_APPROVED,
+        )
+        actioned_by_sales = PendingChange.objects.create(
+            action_type=ACTION_PRODUCT_PRICE,
+            entity_type='products.Product',
+            entity_id='8',
+            entity_repr='Actioned by sales',
+            original_values={},
+            proposed_values={'price': '14'},
+            reason='x',
+            status=PendingChange.STATUS_APPROVED,
+            made_by=other_sales,
+            checked_by=self.sales,
+            checked_at=timezone.now(),
+        )
+        unrelated = PendingChange.objects.create(
+            action_type=ACTION_PRODUCT_PRICE,
+            entity_type='products.Product',
+            entity_id='9',
+            entity_repr='Unrelated decision',
+            original_values={},
+            proposed_values={'price': '15'},
+            reason='x',
+            status=PendingChange.STATUS_APPROVED,
+            made_by=other_sales,
+            checked_by=self.manager_user,
+            checked_at=timezone.now(),
+        )
+
         client = self.client.__class__()
         token = RefreshToken.for_user(self.sales)
         client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+
         resp = client.get('/api/approvals/pending-changes/my-decisions/')
-        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        ids = {r['id'] for r in resp.data['results']}
+        self.assertIn(made_by_sales.id, ids)
+        self.assertIn(actioned_by_sales.id, ids)
+        self.assertNotIn(unrelated.id, ids)
+
+        # Security / IDOR: passing another user's id must not leak unrelated decisions.
+        forged = client.get(
+            '/api/approvals/pending-changes/my-decisions/',
+            {'made_by': other_sales.id, 'checked_by': self.manager_user.id},
+        )
+        self.assertEqual(forged.status_code, status.HTTP_200_OK)
+        forged_ids = {r['id'] for r in forged.data['results']}
+        self.assertNotIn(unrelated.id, forged_ids)
+
+        # decision-people for salesperson only exposes people on their own/actioned decisions.
+        people = client.get('/api/approvals/pending-changes/decision-people/')
+        self.assertEqual(people.status_code, status.HTTP_200_OK)
+        self.assertIn(self.sales.id, [p['id'] for p in people.data['requesters']])
+        self.assertIn(self.sales.id, [p['id'] for p in people.data['checkers']])
+        self.assertNotIn(self.other_manager.id, [p['id'] for p in people.data['checkers']])

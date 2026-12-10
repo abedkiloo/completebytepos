@@ -64,14 +64,23 @@ def user_can_check(user, action_type: str) -> bool:
     return False
 
 
+_ADMIN_CUSTOM_ROLE_NAMES = frozenset({'Admin', 'Administrator', 'Super Admin'})
+
+
 def user_has_admin_checker_override(user) -> bool:
-    """Only Admin/Super Admin may approve a change they submitted."""
+    """Only Admin/Super Admin may approve a change they submitted or final-approve expenses."""
     if not user or not getattr(user, 'is_authenticated', False):
         return False
     if user.is_superuser:
         return True
     profile = getattr(user, 'profile', None)
-    return bool(profile and profile.role in ('admin', 'super_admin'))
+    if profile is None:
+        return False
+    if profile.role in ('admin', 'super_admin'):
+        return True
+    custom = getattr(profile, 'custom_role', None)
+    custom_name = (getattr(custom, 'name', '') or '').strip() if custom is not None else ''
+    return custom_name in _ADMIN_CUSTOM_ROLE_NAMES
 
 
 PAST_DATED_ADMIN_ONLY_MESSAGE = (

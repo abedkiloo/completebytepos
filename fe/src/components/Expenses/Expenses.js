@@ -776,7 +776,7 @@ const Expenses = () => {
                             </Button>
                           </>
                         )}
-                        {expense.status === 'pending_admin' && expense.is_claim &&
+                        {expense.status === 'pending_admin' &&
                           canApproveFinancialRecord(
                             expense,
                             storeSettings,

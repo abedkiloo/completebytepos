@@ -235,5 +235,24 @@ describe('MyDecisionsTrail', () => {
       );
     });
   });
+
+  it('defaults date_from and date_to to today and supports switching to All dates', async () => {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    render(<MyDecisionsTrail />);
+    await screen.findByText('Zipper');
+
+    expect(screen.getByTestId('decisions-date-from')).toHaveValue(today);
+    expect(screen.getByTestId('decisions-date-to')).toHaveValue(today);
+    expect(pendingChangesAPI.myDecisions).toHaveBeenCalledWith(
+      expect.objectContaining({ date_from: today, date_to: today })
+    );
+
+    fireEvent.click(screen.getByTestId('decisions-all-dates'));
+    await waitFor(() => {
+      expect(screen.getByTestId('decisions-date-from')).toHaveValue('');
+      expect(screen.getByTestId('decisions-date-to')).toHaveValue('');
+    });
+  });
 });
 

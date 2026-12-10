@@ -534,16 +534,21 @@ export function getCurrentUserId() {
   }
 }
 
+const ADMIN_CUSTOM_ROLE_NAMES = new Set(['Admin', 'Administrator', 'Super Admin']);
+
 export function isCurrentUserAdmin() {
   try {
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     const profile = JSON.parse(localStorage.getItem('profile') || '{}');
     const role = profile?.role;
+    const customName = String(profile?.custom_role?.name || '').trim();
     return (
       Boolean(user?.is_superuser) ||
       Boolean(profile?.is_super_admin) ||
+      Boolean(profile?.is_admin) ||
       role === 'admin' ||
-      role === 'super_admin'
+      role === 'super_admin' ||
+      ADMIN_CUSTOM_ROLE_NAMES.has(customName)
     );
   } catch {
     return false;

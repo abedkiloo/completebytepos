@@ -199,3 +199,109 @@ class ExpenseSaveRegressionTests(APITestCase):
             )
             self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(Expense.objects.filter(is_claim=True, created_by=self.sales).count(), 50)
+
+    def test_custom_role_admin_can_approve_and_reject_pending_admin_expenses(self):
+        from accounts.models import Permission, Role, UserProfile
+
+        admin_role, _ = Role.objects.get_or_create(name='Admin')
+        exp_approve_perm, _ = Permission.objects.get_or_create(
+            module='expenses',
+            action='approve',
+            defaults={'name': 'Approve expenses'},
+        )
+        admin_role.permissions.add(exp_approve_perm)
+        custom_admin = User.objects.create_user('custom_role_admin_exp', password='x')
+        UserProfile.objects.create(
+            user=custom_admin,
+            role='staff',
+            custom_role=admin_role,
+            is_active=True,
+        )
+        cat = ExpenseCategory.objects.create(name='Admin Approval Cat')
+        claim_to_approve = Expense.objects.create(
+            category=cat,
+            amount=Decimal('250.00'),
+            description='Matatu fare approved',
+            expense_date=timezone.localdate(),
+            payment_method='cash',
+            status='pending_admin',
+            is_claim=True,
+            created_by=self.sales,
+        )
+        claim_to_reject = Expense.objects.create(
+            category=cat,
+            amount=Decimal('350.00'),
+            description='Matatu fare rejected',
+            expense_date=timezone.localdate(),
+            payment_method='cash',
+            status='pending_admin',
+            is_claim=True,
+            created_by=self.sales,
+        )
+        non_claim_pending_admin = Expense.objects.create(
+            category=cat,
+            amount=Decimal('450.00'),
+            description='Shop supply pending admin',
+            expense_date=timezone.localdate(),
+            payment_method='cash',
+            status='pending_admin',
+            is_claim=False,
+            created_by=self.manager,
+        )
+
+        self._auth(custom_admin)
+        approve_resp = self.client.post(f'/api/expenses/{claim_to_approve.id}/approve/')
+        self.assertEqual(approve_resp.status_code, status.HTTP_200_OK, approve_resp.data)
+        claim_to_approve.refresh_from_db()
+        self.assertEqual(claim_to_approve.status, 'approved')
+
+        reject_resp = self.client.post(
+            f'/api/expenses/{claim_to_reject.id}/reject/',
+            {'reason': 'Missing receipt'},
+            format='json',
+        )
+        self.assertEqual(reject_resp.status_code, status.HTTP_200_OK, reject_resp.data)
+        claim_to_reject.refresh_from_db()
+        self.assertEqual(claim_to_reject.status, 'rejected')
+
+        non_claim_resp = self.client.post(f'/api/expenses/{non_claim_pending_admin.id}/approve/')
+        self.assertEqual(non_claim_resp.status_code, status.HTTP_200_OK, non_claim_resp.data)
+        non_claim_pending_admin.refresh_from_db()
+        self.assertEqual(non_claim_pending_admin.status, 'approved')
+
+    def test_trading_profit_excludes_rejected_and_pending_admin_expenses(self):
+        from reports.trading_profit import compute_trading_profit
+
+        today = timezone.localdate()
+        cat = ExpenseCategory.objects.create(name='Trading Profit Cat')
+        Expense.objects.create(
+            category=cat,
+            amount=Decimal('100.00'),
+            description='Approved shop expense',
+            expense_date=today,
+            payment_method='cash',
+            status='approved',
+            created_by=self.manager,
+        )
+        Expense.objects.create(
+            category=cat,
+            amount=Decimal('500.00'),
+            description='Rejected expense must not count',
+            expense_date=today,
+            payment_method='cash',
+            status='rejected',
+            created_by=self.manager,
+        )
+        Expense.objects.create(
+            category=cat,
+            amount=Decimal('700.00'),
+            description='Pending admin expense must not count',
+            expense_date=today,
+            payment_method='cash',
+            status='pending_admin',
+            is_claim=True,
+            created_by=self.sales,
+        )
+
+        report = compute_trading_profit(start=today, end=today)
+        self.assertEqual(Decimal(str(report['expenses'])), Decimal('100.00'))

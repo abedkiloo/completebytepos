@@ -44,17 +44,30 @@ class PendingChangeViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PendingChangeSerializer
     permission_classes = [IsAuthenticated]
 
-    def _require_checker(self, request):
+    def _is_checker(self, request) -> bool:
+        """
+        Whether the authenticated caller has checker/approver privileges.
+
+        Args:
+            request: DRF request with authenticated ``user``.
+
+        Returns:
+            True for admins/super-admins/managers/checkers; False for salespeople.
+        """
         from approvals.permissions import user_can_check
         from approvals.registry import ACTION_DEBT_COLLECTION, ACTION_SALE_COMPLETE
 
         if user_may_edit_financial_fields(request.user):
-            return
+            return True
         if user_can_check(request.user, ACTION_DEBT_COLLECTION) or user_can_check(
             request.user, ACTION_SALE_COMPLETE
         ):
-            return
-        raise PermissionDenied('Checker access required.')
+            return True
+        return False
+
+    def _require_checker(self, request):
+        if not self._is_checker(request):
+            raise PermissionDenied('Checker access required.')
 
     @staticmethod
     def _status_param(request):

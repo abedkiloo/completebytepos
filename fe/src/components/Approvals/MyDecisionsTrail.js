@@ -30,8 +30,16 @@ import { cn } from '../../lib/cn';
 
 const ANYONE = { id: '', name: 'Anyone' };
 
+function todayLocalISODate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 /**
- * Accountability trail of decided approval requests (all checkers by default).
+ * Accountability trail of decided approval requests (defaults to today).
  */
 export default function MyDecisionsTrail({
   actionTypes = null,
@@ -39,11 +47,12 @@ export default function MyDecisionsTrail({
   emptyTitle = 'No decisions yet',
   emptyDescription = 'When someone approves or rejects a request, it will show here with the time and any comments.',
 }) {
+  const today = todayLocalISODate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(today);
+  const [dateTo, setDateTo] = useState(today);
   const [madeBy, setMadeBy] = useState('');
   const [checkedBy, setCheckedBy] = useState('');
   const [requesters, setRequesters] = useState([ANYONE]);
@@ -250,7 +259,36 @@ export default function MyDecisionsTrail({
             ))}
           </div>
         </FilterField>
-        <div className="flex items-end">
+        <div className="flex items-end gap-1.5">
+          {dateFrom === today && dateTo === today ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+                setPage(1);
+              }}
+              data-testid="decisions-all-dates"
+            >
+              All dates
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDateFrom(today);
+                setDateTo(today);
+                setPage(1);
+              }}
+              data-testid="decisions-today"
+            >
+              Today
+            </Button>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>
             Refresh
           </Button>
@@ -320,9 +358,9 @@ export default function MyDecisionsTrail({
                           </div>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             Requested by {row.requestedBy}
-                            {row.decidedBy ? ` ù Decided by ${row.decidedBy}` : null}
+                            {row.decidedBy ? ` ¬ù Decided by ${row.decidedBy}` : null}
                             {row.decidedAt
-                              ? ` ù ${formatDateTime(row.decidedAt)}`
+                              ? ` ¬ù ${formatDateTime(row.decidedAt)}`
                               : null}
                           </p>
                           {row.comment ? (
@@ -359,10 +397,10 @@ export default function MyDecisionsTrail({
                 <DialogDescription>
                   {selected.statusLabel}
                   {selected.decidedAt
-                    ? ` ù ${formatDateTime(selected.decidedAt)}`
+                    ? ` ¬ù ${formatDateTime(selected.decidedAt)}`
                     : null}
-                  {` ù Requested by ${selected.requestedBy}`}
-                  {selected.decidedBy ? ` ù Decided by ${selected.decidedBy}` : null}
+                  {` ¬ù Requested by ${selected.requestedBy}`}
+                  {selected.decidedBy ? ` ¬ù Decided by ${selected.decidedBy}` : null}
                 </DialogDescription>
               </DialogHeader>
 
