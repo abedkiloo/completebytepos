@@ -939,6 +939,7 @@ export const transfersAPI = {
 
 export const installAPI = {
   status: () => api.get('/settings/setup-status/', { timeout: 20000 }),
+  branding: () => api.get('/settings/branding/', { timeout: 10000 }),
   freshInstall: (data) => api.post('/settings/fresh-install/', data),
 };
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import Login from './Login';
 import { fetchSetupStatus } from '../../utils/setupStatus';
-import { authAPI } from '../../services/api';
+import { authAPI, installAPI } from '../../services/api';
 
 jest.mock('../../utils/setupStatus', () => ({
   fetchSetupStatus: jest.fn(),
@@ -10,6 +10,7 @@ jest.mock('../../utils/setupStatus', () => ({
 
 jest.mock('../../services/api', () => ({
   authAPI: { login: jest.fn() },
+  installAPI: { branding: jest.fn() },
 }));
 
 jest.mock('../../utils/roleAccess', () => ({
@@ -20,6 +21,7 @@ describe('Login landing', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fetchSetupStatus.mockResolvedValue({ installed: true, needs_install: false });
+    installAPI.branding.mockResolvedValue({ data: {} });
   });
 
   it('shows the product landing beside the sign-in form', async () => {
@@ -60,5 +62,23 @@ describe('Login landing', () => {
     expect(password).toHaveAttribute('type', 'text');
     fireEvent.click(screen.getByRole('button', { name: /hide password/i }));
     expect(password).toHaveAttribute('type', 'password');
+  });
+
+  it('shows the configured client name and logo on the landing page', async () => {
+    installAPI.branding.mockResolvedValue({
+      data: {
+        store_name: 'Koola Byte POS',
+        logo_url: '/media/receipt/koola.png',
+        tagline: 'Smart Retail',
+      },
+    });
+
+    render(<Login />);
+
+    expect(await screen.findByText('KOOLA BYTE POS')).toBeInTheDocument();
+    expect(screen.getAllByText('Smart Retail').length).toBeGreaterThan(0);
+    const logos = screen.getAllByRole('img', { name: 'Koola Byte POS' });
+    expect(logos.length).toBeGreaterThan(0);
+    expect(logos[0]).toHaveAttribute('src', '/media/receipt/koola.png');
   });
 });

@@ -9,16 +9,12 @@ import {
   Users,
 } from 'lucide-react';
 
-import { authAPI } from '../../services/api';
+import { authAPI, installAPI } from '../../services/api';
 import { sessionIdleExpiredMessage } from '../../config/sessionConfig';
 import { markSessionActivity } from '../../utils/sessionIdle';
 import { clearAuthState, clearSessionTeardownFlag } from '../../utils/authSession';
 import { fetchSetupStatus } from '../../utils/setupStatus';
-import {
-  DEFAULT_STORE_NAME,
-  DEFAULT_STORE_TAGLINE,
-  DEFAULT_STORE_WORDMARK,
-} from '../../utils/storeBranding';
+import { resolveLandingBranding } from '../../utils/storeBranding';
 import BrandMark from '../Shared/BrandMark';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -56,7 +52,7 @@ const LANDING_POINTS = [
   },
 ];
 
-function LandingPanel({ className }) {
+function LandingPanel({ className, branding }) {
   return (
     <div
       data-testid="login-landing"
@@ -85,12 +81,12 @@ function LandingPanel({ className }) {
 
       <div className="relative z-10 flex h-full flex-col px-8 py-8 lg:px-12 lg:py-10">
         <div className="flex items-center gap-3">
-          <BrandMark className="h-14 w-14" />
+          <BrandMark className="h-14 w-14" src={branding.logoUrl} name={branding.name} />
           <div>
             <span className="brand-wordmark block text-lg text-background">
-              {DEFAULT_STORE_WORDMARK}
+              {branding.wordmark}
             </span>
-            <span className="mt-1 block text-xs text-background/55">{DEFAULT_STORE_TAGLINE}</span>
+            <span className="mt-1 block text-xs text-background/55">{branding.tagline}</span>
           </div>
         </div>
 
@@ -102,7 +98,7 @@ function LandingPanel({ className }) {
             Run the counter, the stock, and the close — from one place.
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-background/70 lg:text-base">
-            Sign in on the right to start a session. {DEFAULT_STORE_NAME} is the till,
+            Sign in on the right to start a session. {branding.name} is the till,
             inventory, and daily numbers for stores that need to move fast.
           </p>
 
@@ -161,6 +157,24 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [checkingSetup, setCheckingSetup] = useState(true);
   const [fromInstall, setFromInstall] = useState(false);
+  const [branding, setBranding] = useState(() => resolveLandingBranding(null));
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof installAPI?.branding === 'function') {
+      installAPI
+        .branding()
+        .then((res) => {
+          if (!cancelled && res?.data) {
+            setBranding(resolveLandingBranding(res.data));
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const state = location.state || {};
@@ -261,10 +275,10 @@ const Login = () => {
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <div className="bg-foreground px-5 py-6 text-background lg:hidden">
         <div className="flex items-center gap-3">
-          <BrandMark className="h-12 w-12" />
+          <BrandMark className="h-12 w-12" src={branding.logoUrl} name={branding.name} />
           <div>
-            <span className="block text-sm font-medium text-background/70">{DEFAULT_STORE_NAME}</span>
-            <span className="block text-xs text-background/50">{DEFAULT_STORE_TAGLINE}</span>
+            <span className="block text-sm font-medium text-background/70">{branding.name}</span>
+            <span className="block text-xs text-background/50">{branding.tagline}</span>
           </div>
         </div>
         <h1 className="mt-4 text-xl font-semibold leading-snug tracking-tight">
@@ -274,7 +288,7 @@ const Login = () => {
           Sign in below to start a session.
         </p>
       </div>
-      <LandingPanel className="hidden min-h-screen lg:flex lg:w-[54%]" />
+      <LandingPanel className="hidden min-h-screen lg:flex lg:w-[54%]" branding={branding} />
 
       <div className="flex flex-1 items-center justify-center bg-muted/40 px-4 py-8 lg:w-[46%] lg:px-10">
         <Card className="w-full max-w-md border-border/80 shadow-xl">

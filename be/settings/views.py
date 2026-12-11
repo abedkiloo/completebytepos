@@ -352,6 +352,51 @@ def setup_status(request):
     return Response(get_setup_status())
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_branding(request):
+    """
+    Public client branding for the POS landing and sign-in page.
+
+    Args:
+        request: Unauthenticated or authenticated GET request. No query
+            parameters are required.
+
+    Returns:
+        Response: JSON object with ``store_name`` (1–120 characters),
+        ``logo_url`` (absolute or relative media URL, or empty string when
+        no custom logo is uploaded), and ``tagline`` (0–120 characters,
+        optional environment override). Contains no secrets, phone numbers,
+        or user data.
+
+    Raises:
+        None. Falls back to environment/default store name if settings
+        cannot be read.
+    """
+    import os
+    from config.media_urls import absolute_media_url
+    from .store_settings_helpers import DEFAULT_STORE_NAME, STORE_NAME_MAX_LENGTH
+
+    env_name = str(os.environ.get('DEFAULT_STORE_NAME') or '').strip()[:STORE_NAME_MAX_LENGTH]
+    env_tagline = str(os.environ.get('BRAND_TAGLINE') or '').strip()[:STORE_NAME_MAX_LENGTH]
+    store_name = env_name or DEFAULT_STORE_NAME
+    logo_url = ''
+    try:
+        store = StoreSettings.load()
+        saved = str(store.store_name or '').strip()[:STORE_NAME_MAX_LENGTH]
+        if saved and (saved != DEFAULT_STORE_NAME or not env_name):
+            store_name = saved
+        if store.receipt_logo:
+            logo_url = absolute_media_url(request, store.receipt_logo.url) or ''
+    except Exception:
+        pass
+    return Response({
+        'store_name': store_name,
+        'logo_url': logo_url,
+        'tagline': env_tagline,
+    })
+
+
 def _bootstrap_credentials_payload():
     primary = BOOTSTRAP_USERS[0]
     return {
