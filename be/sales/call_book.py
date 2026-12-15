@@ -626,13 +626,15 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
             The caller decides this from the location feature flag.
 
     Returns:
-        dict: ``summary`` counts, ``count`` (rows matching all filters),
-        ``locations`` (see ``include_locations``), and ``results`` for this
-        page. Customers whose call-later time has been reached come first,
-        earliest time first. Then not-called shops that were missed last
-        week, then other not-called shops, dormant before at-risk. Each row
-        includes phone, place, this week's mark, every caller this week and
-        last week, a ``caller_changed`` flag, ``missed_last_week``, the
+        dict: ``summary`` counts (including ``called_today`` — people marked
+        on this Nairobi calendar day whether on today's plan or not),
+        ``count`` (rows matching all filters), ``locations`` (see
+        ``include_locations``), and ``results`` for this page. Customers
+        whose call-later time has been reached come first, earliest time
+        first. Then not-called shops that were missed last week, then
+        other not-called shops, dormant before at-risk. Each row includes
+        phone, place, this week's mark, every caller this week and last
+        week, a ``caller_changed`` flag, ``missed_last_week``, the
         callback time, and whether that time has been reached. No side
         effects.
 
@@ -838,6 +840,8 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
             'cannot_call': cannot_call,
             'today_callable': len(today_rows),
             'today_not_called': sum(1 for row in today_rows if not row['called_this_week']),
+            # Calendar-day volume: every mark with called_at today (in or out of plan).
+            'called_today': count_calls_on_day(day),
             'missed_last_week': sum(
                 1 for row in rows
                 if row['missed_last_week'] and not row['called_this_week']
@@ -903,6 +907,34 @@ def _callers_changed(this_week: list[dict], last_week: list[dict]) -> bool:
     return ids_this != ids_last
 
 
+def count_calls_on_day(day: date | None = None) -> int:
+    """
+    How many customers were marked called on one Nairobi calendar day.
+
+    Counts every ``CustomerCall`` with ``called_at`` in that day, whether
+    the customer was on that weekday's plan or not. Under mark rules there
+    is at most one row per customer per day, so this equals people called.
+
+    Args:
+        day: Local calendar date. Defaults to ``nairobi_today``. Future
+            dates return 0. Past dates are allowed.
+
+    Returns:
+        int: 0–100000 typical. Never negative. No writes.
+
+    Raises:
+        None.
+    """
+    target = day or nairobi_today()
+    start, end = nairobi_day_bounds(target)
+    return int(
+        CustomerCall.objects.filter(
+            called_at__gte=start,
+            called_at__lt=end,
+        ).count()
+    )
+
+
 def build_day_call_log(*, day: date | None = None, page: int = 1, page_size: int = PAGE_SIZE_DEFAULT) -> dict:
     """
     Who called which customers on one Nairobi calendar day.
@@ -914,7 +946,8 @@ def build_day_call_log(*, day: date | None = None, page: int = 1, page_size: int
         page_size: 1–1000. Out of range is clamped.
 
     Returns:
-        dict: ``day``, ``count``, ``page``, ``page_size``, ``callers``
+        dict: ``day``, ``count`` (all people called that calendar day,
+        in or out of plan), ``page``, ``page_size``, ``callers``
         (unique staff names, 0–200), and ``results``. Each result has
         customer id and name, caller name, outcome, summary (0–500), and
         ``called_at``. Phone numbers are omitted. No writes.

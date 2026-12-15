@@ -3,6 +3,8 @@ import {
   callCoveragePercent,
   callDayPlanCounts,
   callDayPlanTicker,
+  callTodayRecordedCount,
+  callTodayRecordedLabel,
   callerChangedLine,
   callerNamesLine,
   customerCategoryLabel,
@@ -75,6 +77,20 @@ describe('call book labels', () => {
     expect(callDayPlanCounts(null, 0)).toBeNull();
     expect(callDayPlanCounts({}, 9)).toBeNull();
     expect(callDayPlanTicker(null)).toBe('');
+  });
+
+  test('unit: called today counts all marks on the calendar day', () => {
+    expect(callTodayRecordedCount({ called_today: 7 })).toBe(7);
+    expect(callTodayRecordedCount({ called_today: '4' })).toBe(4);
+    expect(callTodayRecordedCount(null)).toBe(0);
+    expect(callTodayRecordedLabel({ called_today: 2 })).toBe('2 recorded today');
+    expect(callTodayRecordedLabel(null)).toBe('');
+  });
+
+  test('corrected: called today label never embeds a phone', () => {
+    const line = callTodayRecordedLabel({ called_today: 1, phone: '0718000999' });
+    expect(line).toBe('1 recorded today');
+    expect(line).not.toMatch(/07\d|phone/i);
   });
 
   test('stress: day ticker stays stable across many day rows', () => {

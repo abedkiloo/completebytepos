@@ -20,6 +20,7 @@ from accounts.role_definitions import (
 from sales.call_book import (
     build_call_book,
     call_later_due,
+    count_calls_on_day,
     sub_county_call_groups,
     usable_phone,
     weekday_for_customer,
@@ -972,6 +973,54 @@ class CallBookDayClaimAndPriorityTests(SuperAdminAPITestCase):
         self.assertTrue(body['callers'])
         self.assertNotIn('phone', body['results'][0])
         self.assertNotIn(shop.phone, log.content.decode())
+
+    def test_corrected_called_today_counts_off_plan_marks(self):
+        """
+        Calendar-day volume includes people marked today even when they
+        sit on another weekday's plan — not only ``days[today].called``.
+        """
+        from sales.call_book import nairobi_day_bounds
+
+        on_plan = _customer('On Plan Monday', '0718000911')
+        off_plan = _customer('Off Plan Friday', '0718000912')
+        CallDayPlan.objects.create(
+            weekday=0,
+            county=DEFAULT_COUNTY,
+            sub_county=DEFAULT_SUB_COUNTY,
+            ward='',
+        )
+        CallDayPlan.objects.create(
+            weekday=4,
+            county=DEFAULT_COUNTY,
+            sub_county='Elsewhere',
+            ward='',
+        )
+        off_plan.sub_county = 'Elsewhere'
+        off_plan.save(update_fields=['sub_county'])
+        start, _end = nairobi_day_bounds(MONDAY)
+        for shop in (on_plan, off_plan):
+            CustomerCall.objects.create(
+                customer=shop,
+                called_by=self.admin,
+                week_start=MONDAY,
+                outcome=CustomerCall.OUTCOME_CALLED,
+                request_summary='Counted today',
+                called_at=start + timedelta(hours=10),
+            )
+        self.assertEqual(count_calls_on_day(MONDAY), 2)
+        book = build_call_book(today=MONDAY, scope='week', status='all', page_size=50)
+        self.assertEqual(book['summary']['called_today'], 2)
+        monday_plan = next(
+            day for day in book['summary']['days'] if day['weekday'] == 0
+        )
+        # Off-plan Friday shop must not inflate Monday's plan ``called``.
+        self.assertEqual(monday_plan['called'], 1)
+        with patch('sales.call_book.nairobi_today', return_value=MONDAY):
+            res = self.client.get('/api/sales/call-book/', {'scope': 'week'})
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['summary']['called_today'], 2)
+        # Summary itself must not grow a phone field; queue rows may show phones.
+        self.assertNotIn('phone', res.data['summary'])
 
     def test_stress_many_same_day_claims_stay_exclusive(self):
         from sales.call_book import hold_customer, mark_called

@@ -113,6 +113,28 @@ export function callDayPlanTicker(day, options = {}) {
 }
 
 /**
+ * People marked called on the Nairobi calendar day (in or out of plan).
+ *
+ * @param {object|null|undefined} summary API summary with `called_today`.
+ * @returns {number} Non-negative integer. 0 when missing.
+ */
+export function callTodayRecordedCount(summary) {
+  return Math.max(0, Number(summary?.called_today) || 0);
+}
+
+/**
+ * Short line for calendar-day call volume.
+ *
+ * @param {object|null|undefined} summary API summary with `called_today`.
+ * @returns {string} e.g. "5 recorded today". Empty when summary missing.
+ */
+export function callTodayRecordedLabel(summary) {
+  if (!summary) return '';
+  const count = callTodayRecordedCount(summary);
+  return `${count} recorded today`;
+}
+
+/**
  * Share of the week already recorded, as a whole percent.
  *
  * @param {number} called Customers with a result this week. 0 or more.

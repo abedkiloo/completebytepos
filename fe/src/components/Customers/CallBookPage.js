@@ -13,6 +13,8 @@ import {
   callCoveragePercent,
   callDayPlanCounts,
   callDayPlanTicker,
+  callTodayRecordedCount,
+  callTodayRecordedLabel,
   callPlaceLabel,
   callerChangedLine,
   callerNamesLine,
@@ -477,6 +479,7 @@ function DayPlanTicker({ summary, day }) {
   const counts = callDayPlanCounts(summary, day);
   if (!counts) return null;
   const label = weekdayLabel(day) || 'Today';
+  const recordedToday = callTodayRecordedCount(summary);
   return (
     <div
       className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
@@ -499,6 +502,14 @@ function DayPlanTicker({ summary, day }) {
           {counts.callable} on this day&apos;s plan
         </span>
       )}
+      <span className="text-muted-foreground" aria-hidden="true">·</span>
+      <span
+        className="font-semibold tabular-nums text-foreground"
+        data-testid="call-day-ticker-recorded-today"
+        title="Everyone marked today, on plan or not"
+      >
+        {recordedToday} recorded today
+      </span>
     </div>
   );
 }
@@ -514,9 +525,15 @@ function Overview({ summary, onOpenQueue }) {
   const days = summary.days || [];
   return (
     <section className="space-y-4" data-testid="call-book-counts">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Scheduled this week" value={summary.callable} hint="Customers with a number" />
         <Stat label="Recorded" value={summary.called} hint={`${percent}% of the week`} tone="text-success" />
+        <Stat
+          label="Called today"
+          value={callTodayRecordedCount(summary)}
+          hint="On plan or not"
+          tone="text-success"
+        />
         <Stat label="Missed last week" value={summary.missed_last_week || 0} hint="First priority this week" tone="text-warning" />
         <Stat label="Not yet called" value={summary.not_called} hint="Still on the list" tone="text-destructive" />
       </div>
@@ -750,9 +767,14 @@ function Workspace({ summary, current, position, total, markingOpen, dayLabel, d
           <p className="text-xs text-muted-foreground">
             {total ? `Current customer · ${position} of ${total}` : 'No customer matches'}
           </p>
-          {dayCounts && (
+          {(dayCounts || summary) && (
             <p className="mt-1 text-xs font-medium tabular-nums text-foreground" data-testid="call-workspace-day-ticker">
-              {callDayPlanTicker(dayCounts, { includeCallable: true })}
+              {[
+                dayCounts ? callDayPlanTicker(dayCounts, { includeCallable: true }) : '',
+                callTodayRecordedLabel(summary),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
         </div>
@@ -1032,6 +1054,7 @@ function CustomerCard({ row, dayLabel, markingOpen, canGoBack, onPrevious, onSav
 function DayCallLog({ date, loading, log, onDate, onRefresh }) {
   const results = log?.results || [];
   const callers = log?.callers || [];
+  const dayCount = Math.max(0, Number(log?.count) || 0);
   return (
     <section className="space-y-3 rounded-md border border-border p-3" data-testid="call-day-log">
       <div className="flex flex-wrap items-end gap-3">
@@ -1048,6 +1071,14 @@ function DayCallLog({ date, loading, log, onDate, onRefresh }) {
         <Button type="button" variant="outline" onClick={onRefresh} disabled={loading}>
           {loading ? 'Loading…' : 'Refresh'}
         </Button>
+        {!loading && log ? (
+          <p
+            className="text-sm font-semibold tabular-nums"
+            data-testid="call-day-log-count"
+          >
+            {dayCount} called that day
+          </p>
+        ) : null}
       </div>
       {callers.length > 0 && (
         <p className="text-sm text-muted-foreground">
