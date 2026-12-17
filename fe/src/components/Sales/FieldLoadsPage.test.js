@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import FieldLoadsPage from './FieldLoadsPage';
@@ -60,6 +60,17 @@ jest.mock('../POS/VariantSelector', () => ({
 }));
 
 const { fieldLoadsAPI, customersAPI, productsAPI } = require('../../services/api');
+
+/**
+ * Confirm the open field-load confirmation dialog.
+ *
+ * @param {string} confirmName Accessible name of the confirm button.
+ * @returns {Promise<void>}
+ */
+async function confirmFieldLoadDialog(confirmName) {
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: confirmName }));
+}
 
 const pending = {
   id: 7,
@@ -153,6 +164,7 @@ describe('FieldLoadsPage', () => {
     expect(screen.getByTestId('field-load-send-back-return')).toBeInTheDocument();
     expect(screen.getByTestId('field-load-send-back-return').className).toMatch(/warning/);
     await userEvent.click(screen.getByRole('button', { name: 'Approve reconciliation' }));
+    await confirmFieldLoadDialog('Approve anyway');
     await waitFor(() => expect(fieldLoadsAPI.accept).toHaveBeenCalledWith(7, {}));
   });
 
@@ -181,6 +193,7 @@ describe('FieldLoadsPage', () => {
     expect(screen.queryByRole('button', { name: 'Create new field load' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Approve quantities' }));
+    await confirmFieldLoadDialog('Approve quantities');
     await waitFor(() => expect(fieldLoadsAPI.approveIssue).toHaveBeenCalledWith(7));
   });
 
@@ -412,6 +425,7 @@ describe('FieldLoadsPage', () => {
     await userEvent.clear(qty);
     await userEvent.type(qty, '2');
     await userEvent.click(screen.getByRole('button', { name: 'Send again for approval' }));
+    await confirmFieldLoadDialog('Send again');
     await waitFor(() => expect(fieldLoadsAPI.reviseIssue).toHaveBeenCalledWith(7, {
       lines: [{ product_id: 4, quantity: 2 }],
     }));
@@ -471,6 +485,7 @@ describe('FieldLoadsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pick L / Gold' }));
     expect(screen.getByText('Field Shirt · L / Gold')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Issue load' }));
+    await confirmFieldLoadDialog('Save field load');
     await waitFor(() => expect(fieldLoadsAPI.create).toHaveBeenCalledWith({
       agent_id: 1,
       lines: [{ product_id: 22, quantity: 2, variant_id: 55 }],
@@ -516,6 +531,7 @@ describe('FieldLoadsPage', () => {
     await userEvent.clear(qty);
     await userEvent.type(qty, '3');
     await userEvent.click(screen.getByRole('button', { name: 'Send again for approval' }));
+    await confirmFieldLoadDialog('Send again');
     await waitFor(() => expect(fieldLoadsAPI.reviseIssue).toHaveBeenCalledWith(7, {
       lines: [{ product_id: 22, quantity: 3, variant_id: 55 }],
     }));
@@ -563,6 +579,7 @@ describe('FieldLoadsPage', () => {
     expect(screen.getByRole('dialog', { name: /Choose variant for Field Shirt/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Pick L / Gold' }));
     await userEvent.click(screen.getByRole('button', { name: 'Send again for approval' }));
+    await confirmFieldLoadDialog('Send again');
     await waitFor(() => expect(fieldLoadsAPI.reviseIssue).toHaveBeenCalledWith(8, {
       lines: [{ product_id: 22, quantity: 1, variant_id: 55 }],
     }));

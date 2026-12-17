@@ -195,3 +195,117 @@ export function draftLineName(productName, variantLabel) {
   const variant = String(variantLabel || '').trim();
   return variant ? `${base} · ${variant}` : base;
 }
+
+/**
+ * How many product lines are on a draft or issued load.
+ *
+ * @param {Array<object>|null|undefined} lines Draft or API lines (0–100).
+ * @returns {number} 0 or more.
+ */
+export function fieldLoadItemCount(lines) {
+  return Array.isArray(lines) ? lines.length : 0;
+}
+
+/**
+ * Whether any return count differs from taken − sold.
+ *
+ * @param {Array<object>} lines Load lines with `quantity_taken` / `quantity_sold`.
+ * @param {Object<string|number, string|number>} returnsMap Line id → returned qty.
+ * @returns {boolean} True when at least one line does not add up.
+ */
+export function returnCountHasMismatch(lines, returnsMap) {
+  const map = returnsMap || {};
+  return (lines || []).some((line) => {
+    const missing = missingUnits(line.quantity_taken, line.quantity_sold, map[line.id]);
+    return missing != null && missing !== 0;
+  });
+}
+
+/**
+ * Confirm copy before saving / sending a new field load.
+ *
+ * @param {number} itemCount Product lines on the draft (0–100).
+ * @returns {{title: string, message: string, confirmText: string, type: string}}
+ */
+export function confirmSaveFieldLoad(itemCount) {
+  const n = Math.max(0, Number(itemCount) || 0);
+  const items = n === 1 ? '1 item' : `${n} items`;
+  return {
+    title: 'Save this field load?',
+    message: `Are you sure you want to save the field load with ${items}?`,
+    confirmText: 'Save field load',
+    type: 'info',
+  };
+}
+
+/**
+ * Confirm copy before a manager approves issue quantities.
+ *
+ * @param {number} itemCount Product lines (0–100).
+ * @param {number} [unitCount] Total units asked (0–100000). Optional.
+ * @returns {{title: string, message: string, confirmText: string, type: string}}
+ */
+export function confirmApproveIssue(itemCount, unitCount) {
+  const items = Number(itemCount) === 1 ? '1 item' : `${Number(itemCount) || 0} items`;
+  const units = Number.isFinite(Number(unitCount)) && Number(unitCount) > 0
+    ? ` (${Number(unitCount)} units)`
+    : '';
+  return {
+    title: 'Approve these units?',
+    message: `Are you sure you want to approve these units for ${items}${units}? Shop stock will leave for this load.`,
+    confirmText: 'Approve quantities',
+    type: 'info',
+  };
+}
+
+/**
+ * Confirm copy before submitting a physical return count.
+ *
+ * @param {number} itemCount Lines being counted (0–100).
+ * @param {boolean} hasMismatch True when any line does not add up.
+ * @returns {{title: string, message: string, confirmText: string, type: string}}
+ */
+export function confirmSubmitReturn(itemCount, hasMismatch) {
+  const items = Number(itemCount) === 1 ? '1 item' : `${Number(itemCount) || 0} items`;
+  if (hasMismatch) {
+    return {
+      title: 'Return counts do not match',
+      message:
+        'Are you sure you want to send this field load return? Some counts are not matching with units returned (taken − sold).',
+      confirmText: 'Send return anyway',
+      type: 'warning',
+    };
+  }
+  return {
+    title: 'Send return to manager?',
+    message: `Are you sure you want to send the return count for ${items}?`,
+    confirmText: 'Send return',
+    type: 'info',
+  };
+}
+
+/**
+ * Confirm copy before a manager accepts a return / closes the load.
+ *
+ * @param {number} itemCount Lines on the load (0–100).
+ * @param {boolean} hasMismatchOrShortage True when shortage or count mismatch.
+ * @returns {{title: string, message: string, confirmText: string, type: string}}
+ */
+export function confirmAcceptReturn(itemCount, hasMismatchOrShortage) {
+  const items = Number(itemCount) === 1 ? '1 item' : `${Number(itemCount) || 0} items`;
+  if (hasMismatchOrShortage) {
+    return {
+      title: 'Approve mismatched return?',
+      message:
+        'Are you sure you want to approve this field load which are not matching with unit returned? Missing units will be recorded against the load.',
+      confirmText: 'Approve anyway',
+      type: 'warning',
+    };
+  }
+  return {
+    title: 'Approve this return?',
+    message: `Are you sure you want to approve these units and close the field load (${items})? Counted items go back to shop stock.`,
+    confirmText: 'Approve reconciliation',
+    type: 'info',
+  };
+}

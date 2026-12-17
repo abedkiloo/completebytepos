@@ -1,13 +1,19 @@
 import {
+  confirmAcceptReturn,
+  confirmApproveIssue,
+  confirmSaveFieldLoad,
+  confirmSubmitReturn,
   displayStatus,
   draftLineKey,
   draftLineName,
   fieldLoadHasSales,
+  fieldLoadItemCount,
   fieldLoadNoSalesLabel,
   fieldLoadSaleCount,
   loadBuckets,
   loadMatchesFilter,
   missingUnits,
+  returnCountHasMismatch,
   saleBasketTotal,
   saleTotal,
   statusLabel,
@@ -130,5 +136,22 @@ describe('field load math', () => {
     const name = draftLineName('Cups', 'Gold');
     expect(name).toBe('Cups · Gold');
     expect(name).not.toMatch(/07\d/);
+  });
+
+  test('confirm copy names item count and flags return mismatches', () => {
+    expect(fieldLoadItemCount([{ id: 1 }, { id: 2 }, { id: 3 }])).toBe(3);
+    expect(confirmSaveFieldLoad(3).message).toMatch(/3 items/);
+    expect(confirmApproveIssue(2, 9).message).toMatch(/approve these units/);
+    expect(returnCountHasMismatch(
+      [{ id: 1, quantity_taken: 4, quantity_sold: 1 }],
+      { 1: 3 },
+    )).toBe(false);
+    expect(returnCountHasMismatch(
+      [{ id: 1, quantity_taken: 4, quantity_sold: 1 }],
+      { 1: 2 },
+    )).toBe(true);
+    expect(confirmSubmitReturn(3, true).message).toMatch(/not matching/);
+    expect(confirmAcceptReturn(3, true).message).toMatch(/not matching with unit returned/);
+    expect(confirmAcceptReturn(1, false).message).toMatch(/1 item/);
   });
 });

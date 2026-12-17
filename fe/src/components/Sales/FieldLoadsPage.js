@@ -4,13 +4,19 @@ import { customersAPI, fieldLoadsAPI, productsAPI } from '../../services/api';
 import { toast } from '../../utils/toast';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import {
+  confirmAcceptReturn,
+  confirmApproveIssue,
+  confirmSaveFieldLoad,
+  confirmSubmitReturn,
   displayStatus,
   draftLineKey,
   draftLineName,
   fieldLoadHasSales,
+  fieldLoadItemCount,
   fieldLoadNoSalesLabel,
   loadMatchesFilter,
   missingUnits,
+  returnCountHasMismatch,
   saleBasketTotal,
   shortageUnits,
   statusLabel,
@@ -24,6 +30,7 @@ import {
   shouldOpenFieldLoadVariantPicker,
 } from '../../utils/variantSelector';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import ConfirmDialog from '../ConfirmDialog/ConfirmDialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { PageHeader, PageShell } from '../page';
@@ -257,6 +264,7 @@ function IssueForm({ onCreated, onBack }) {
   const [takeQty, setTakeQty] = useState('1');
   const [lines, setLines] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [variantPickerProduct, setVariantPickerProduct] = useState(null);
   const [pendingVariantQty, setPendingVariantQty] = useState(1);
   const debouncedQuery = useDebouncedValue(query, 280);
@@ -372,11 +380,12 @@ function IssueForm({ onCreated, onBack }) {
   };
 
   /**
-   * Issue the chosen lines.
+   * Issue the chosen lines after the save confirmation.
    *
    * @returns {Promise<void>}
    */
   const save = async () => {
+    setConfirmOpen(false);
     setSaving(true);
     try {
       const { data } = await fieldLoadsAPI.create({
@@ -403,6 +412,7 @@ function IssueForm({ onCreated, onBack }) {
 
   const totalQty = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
   const pickedStock = Number(picked?.stock_quantity);
+  const saveConfirm = confirmSaveFieldLoad(fieldLoadItemCount(lines));
 
   return (
     <section className="space-y-4 rounded-xl border border-border bg-card p-4">
@@ -586,9 +596,25 @@ function IssueForm({ onCreated, onBack }) {
             : 'A manager confirms these quantities. Shop stock leaves only after that approval.'}
         </p>
       </div>
-      <Button type="button" variant="success" className="w-full" onClick={save} disabled={saving || !agentId || lines.length === 0}>
+      <Button
+        type="button"
+        variant="success"
+        className="w-full"
+        onClick={() => setConfirmOpen(true)}
+        disabled={saving || !agentId || lines.length === 0}
+      >
         {saving ? 'Sending…' : (chooseEmployee ? 'Issue load' : 'Submit for approval')}
       </Button>
+      <ConfirmDialog
+        isOpen={confirmOpen}
+        title={saveConfirm.title}
+        message={saveConfirm.message}
+        confirmText={saveConfirm.confirmText}
+        type={saveConfirm.type}
+        busy={saving}
+        onCancel={() => !saving && setConfirmOpen(false)}
+        onConfirm={save}
+      />
       {variantPickerProduct ? (
         <VariantSelector
           product={variantPickerProduct}
@@ -637,10 +663,12 @@ function ReviseSentLoad({ load, onChange, onBack }) {
   const [picked, setPicked] = useState(null);
   const [takeQty, setTakeQty] = useState('1');
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [variantPickerProduct, setVariantPickerProduct] = useState(null);
   const [pendingVariantQty, setPendingVariantQty] = useState(1);
   const debouncedQuery = useDebouncedValue(query, 280);
   const canRevise = Boolean(load.can_revise_issue);
+  const reviseConfirm = confirmSaveFieldLoad(fieldLoadItemCount(lines));
 
   useEffect(() => {
     if (!canRevise) return undefined;
@@ -727,6 +755,7 @@ function ReviseSentLoad({ load, onChange, onBack }) {
    * @returns {Promise<void>} Shop stock stays put.
    */
   const sendAgain = async () => {
+    setConfirmOpen(false);
     setSaving(true);
     try {
       const { data } = await fieldLoadsAPI.reviseIssue(load.id, {
@@ -851,10 +880,20 @@ function ReviseSentLoad({ load, onChange, onBack }) {
             variant="success"
             className="w-full"
             disabled={saving || lines.length === 0}
-            onClick={sendAgain}
+            onClick={() => setConfirmOpen(true)}
           >
             {saving ? 'Sending…' : 'Send again for approval'}
           </Button>
+          <ConfirmDialog
+            isOpen={confirmOpen}
+            title={reviseConfirm.title}
+            message={reviseConfirm.message}
+            confirmText="Send again"
+            type={reviseConfirm.type}
+            busy={saving}
+            onCancel={() => !saving && setConfirmOpen(false)}
+            onConfirm={sendAgain}
+          />
           {variantPickerProduct ? (
             <VariantSelector
               product={variantPickerProduct}
@@ -911,6 +950,7 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
   const [payment, setPayment] = useState('cash');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState(null);
   const shown = displayStatus(load);
   const short = shortageUnits(load.lines);
   const isDebt = payment === 'debt' || payment === 'credit' || payment === 'on_account';
@@ -1024,7 +1064,36 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
       toast.error(error?.response?.data?.error || 'Could not update this load.');
     } finally {
       setBusy(false);
+      setPendingConfirm(null);
     }
+  };
+
+  const itemCount = fieldLoadItemCount(load.lines);
+  const unitCount = load.lines.reduce(
+    (sum, item) => sum + (Number(item.quantity_taken) || 0),
+    0,
+  );
+  const returnMismatch = returnCountHasMismatch(load.lines, returns);
+  const approveIssueConfirm = confirmApproveIssue(itemCount, unitCount);
+  const submitReturnConfirm = confirmSubmitReturn(itemCount, returnMismatch);
+  const acceptConfirm = confirmAcceptReturn(itemCount, short > 0);
+
+  /**
+   * Open a confirm dialog, then run the pending action on confirm.
+   *
+   * @param {object} copy Confirm dialog copy from fieldLoad helpers.
+   * @param {Function} work API work.
+   * @param {string} success Toast text.
+   * @param {boolean} [leave] Leave detail after success.
+   * @returns {void}
+   */
+  const askThenRun = (copy, work, success, leave = false) => {
+    setPendingConfirm({
+      ...copy,
+      work,
+      success,
+      leave,
+    });
   };
 
   return (
@@ -1070,7 +1139,8 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
                 type="button"
                 variant="success"
                 disabled={busy}
-                onClick={() => run(
+                onClick={() => askThenRun(
+                  approveIssueConfirm,
                   () => fieldLoadsAPI.approveIssue(load.id),
                   'Load approved. Those quantities have left the shop.',
                   true,
@@ -1355,7 +1425,8 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={() => run(
+            onClick={() => askThenRun(
+              submitReturnConfirm,
               () => fieldLoadsAPI.returnCount(load.id, {
                 lines: load.lines.map((item) => ({
                   line_id: item.id,
@@ -1452,7 +1523,12 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
             type="button"
             variant="success"
             disabled={busy}
-            onClick={() => run(() => fieldLoadsAPI.accept(load.id, {}), 'Load accepted. Returns are back on the shelf.', true)}
+            onClick={() => askThenRun(
+              acceptConfirm,
+              () => fieldLoadsAPI.accept(load.id, {}),
+              'Load accepted. Returns are back on the shelf.',
+              true,
+            )}
           >
             Approve reconciliation
           </Button>
@@ -1467,6 +1543,20 @@ function LoadDetail({ load, canApprove, onChange, onBack }) {
           </Button>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title}
+        message={pendingConfirm?.message}
+        confirmText={pendingConfirm?.confirmText || 'Confirm'}
+        type={pendingConfirm?.type || 'info'}
+        busy={busy}
+        onCancel={() => !busy && setPendingConfirm(null)}
+        onConfirm={() => {
+          if (!pendingConfirm) return;
+          run(pendingConfirm.work, pendingConfirm.success, pendingConfirm.leave);
+        }}
+      />
     </section>
   );
 }
