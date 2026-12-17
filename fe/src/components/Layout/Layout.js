@@ -220,7 +220,7 @@ export const NAV_SECTIONS = [
         label: 'Leave settings',
         icon: Calendar,
         feature: ['employees', 'leave_requests'],
-        permission: ['employees', 'leave_approve'],
+        requireAdminSettings: true,
       },
       {
         to: '/payroll',
@@ -345,12 +345,12 @@ export const NAV_SECTIONS = [
     label: 'Settings',
     module: 'settings',
     items: [
-      { to: '/users', label: 'User Management', icon: UsersIcon, feature: ['settings', 'user_management'], permission: ['users', 'view'] },
-      { to: '/roles', label: 'Role Management', icon: ShieldCheck, feature: ['settings', 'role_management'], permission: ['roles', 'view'] },
-      { to: '/module-settings', label: 'Module Settings', icon: KeyRound, requireSuperAdmin: true, permission: ['modules', 'view'] },
-      { to: '/system-settings', label: 'System Settings', icon: SlidersHorizontal, requireSuperAdmin: true, permission: ['settings', 'view'] },
-      { to: '/sms-templates', label: 'SMS templates', icon: MessageSquareText, permission: ['messaging', 'view'] },
-      { to: '/branches', label: 'Branch Management', icon: Building2, requireSuperAdmin: true, permission: ['settings', 'manage'] },
+      { to: '/users', label: 'User Management', icon: UsersIcon, feature: ['settings', 'user_management'], requireAdminSettings: true, permission: ['users', 'view'] },
+      { to: '/roles', label: 'Role Management', icon: ShieldCheck, feature: ['settings', 'role_management'], requireAdminSettings: true, permission: ['roles', 'view'] },
+      { to: '/module-settings', label: 'Module Settings', icon: KeyRound, requireAdminSettings: true, permission: ['modules', 'view'] },
+      { to: '/system-settings', label: 'System Settings', icon: SlidersHorizontal, requireAdminSettings: true, permission: ['settings', 'view'] },
+      { to: '/sms-templates', label: 'SMS templates', icon: MessageSquareText, requireAdminSettings: true, permission: ['messaging', 'view'] },
+      { to: '/branches', label: 'Branch Management', icon: Building2, requireAdminSettings: true, permission: ['settings', 'manage'] },
     ],
   },
 ];

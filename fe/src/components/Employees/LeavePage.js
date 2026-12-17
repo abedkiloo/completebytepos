@@ -263,7 +263,7 @@ export default function LeavePage() {
               </Button>
             </div>
           ) : null}
-          {(canConfigure || canApprove) ? (
+          {canConfigure ? (
             <Button asChild variant="outline" size="sm">
               <Link to="/employees/leave/settings">
                 <Settings2 className="mr-1 h-4 w-4" />
@@ -302,6 +302,7 @@ export default function LeavePage() {
         <ApprovalsView
           rows={rows}
           pendingCount={pendingForMe.length}
+          pendingInShopCount={rows.filter((row) => row.status === 'pending').length}
           offTodayCount={offTodayCount}
           selected={selected}
           statusFilter={statusFilter}
@@ -471,6 +472,7 @@ function MyLeaveView({ allowance, rows, onOpen, onRequest }) {
 function ApprovalsView({
   rows,
   pendingCount,
+  pendingInShopCount,
   offTodayCount,
   selected,
   statusFilter,
@@ -496,15 +498,19 @@ function ApprovalsView({
         </Card>
         <Card>
           <CardContent className="py-4">
-            <p className="text-sm text-muted-foreground">Off today</p>
-            <p className="text-2xl font-semibold tabular-nums">{offTodayCount}</p>
+            <p className="text-sm text-muted-foreground">Pending in shop</p>
+            <p
+              className="text-2xl font-semibold tabular-nums"
+              data-testid="leave-pending-in-shop"
+            >
+              {pendingInShopCount}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="py-4">
-            <p className="text-sm text-muted-foreground">Short-staffed days</p>
-            <p className="text-2xl font-semibold tabular-nums">—</p>
-            <p className="text-xs text-muted-foreground">Next 30 days (coming with coverage)</p>
+            <p className="text-sm text-muted-foreground">Off today</p>
+            <p className="text-2xl font-semibold tabular-nums">{offTodayCount}</p>
           </CardContent>
         </Card>
       </div>
@@ -709,6 +715,13 @@ function ApprovalsDetail({ row, onDecide, deciding }) {
             </Button>
           </div>
         </div>
+      ) : row.status === 'pending' ? (
+        <p
+          className="border-t pt-3 text-sm text-muted-foreground"
+          data-testid="leave-awaiting-manager"
+        >
+          Status is visible. A manager or director still needs to decide this day.
+        </p>
       ) : null}
     </div>
   );

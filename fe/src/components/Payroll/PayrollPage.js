@@ -17,6 +17,7 @@ import { payrollAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
 import { toast } from '../../utils/toast';
 import { getStoredAuth, hasPermission } from '../../utils/roleAccess';
+import { isAdminOrSuperAdminFromStorage } from '../../utils/navAccess';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -114,6 +115,7 @@ function currentPeriod() {
 
 export default function PayrollPage() {
   const { canAdmin, canOwn } = useMemo(() => payrollAccess(), []);
+  const canEditSettings = isAdminOrSuperAdminFromStorage();
   const [tab, setTab] = useState(canAdmin ? 'runs' : 'mine');
   const [staffFocusId, setStaffFocusId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -507,7 +509,7 @@ export default function PayrollPage() {
           { id: 'packages', label: 'Role templates' },
           { id: 'staff', label: 'Staff pay' },
           { id: 'components', label: 'Components' },
-          { id: 'settings', label: 'Settings' },
+          ...(canEditSettings ? [{ id: 'settings', label: 'Settings' }] : []),
         ]
       : []),
     ...(canOwn ? [{ id: 'mine', label: 'My payslips' }] : []),
@@ -1026,7 +1028,7 @@ export default function PayrollPage() {
         </div>
       ) : null}
 
-      {!loading && canAdmin && tab === 'settings' && settings ? (
+      {!loading && canAdmin && canEditSettings && tab === 'settings' && settings ? (
         <div className="max-w-lg space-y-4 rounded-lg border border-border/60 p-4">
           <div>
             <Label htmlFor="currency">Currency</Label>

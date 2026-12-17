@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Receipt, CreditCard, Package, ClipboardCheck, SlidersHorizontal, Store } from 'lucide-react';
 
-import { PageShell, PageHeader } from '../page';
+import { PageShell, PageHeader, EmptyState } from '../page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -11,6 +11,7 @@ import { storeSettingsAPI } from '../../services/api';
 import { toast } from '../../utils/toast';
 import { PAYMENT_METHODS } from '../../utils/paymentMethods';
 import { useStoreSettings } from '../../hooks/useStoreSettings';
+import { isAdminOrSuperAdminFromStorage } from '../../utils/navAccess';
 import ChangeReasonField from '../Approvals/ChangeReasonField';
 import {
   buildStoreSettingsUpdatePayload,
@@ -39,6 +40,7 @@ function StoreCheckboxRow({ id, checked, onChange, disabled, label, description 
 }
 
 export default function SystemSettings() {
+  const canConfigure = isAdminOrSuperAdminFromStorage();
   const { settings, applyLocal } = useStoreSettings();
   const [form, setForm] = useState(null);
   const [logoFile, setLogoFile] = useState(null);
@@ -52,6 +54,18 @@ export default function SystemSettings() {
   useEffect(() => {
     setForm({ ...settings });
   }, [settings]);
+
+  if (!canConfigure) {
+    return (
+      <PageShell>
+        <PageHeader title="System Settings" icon={SlidersHorizontal} />
+        <EmptyState
+          title="Admin only"
+          description="Only an Admin or Super Admin can change system settings."
+        />
+      </PageShell>
+    );
+  }
 
   const togglePayment = (id) => {
     setForm((prev) => {

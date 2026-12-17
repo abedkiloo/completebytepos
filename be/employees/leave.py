@@ -98,6 +98,25 @@ def is_manager(user) -> bool:
     return bool(role and role.name == ROLE_MANAGER)
 
 
+def is_leave_overseer(user) -> bool:
+    """
+    True when Admin / Super Admin may see all leave statuses.
+
+    Overseers read every employee's leave (pending included). They do not
+    gain ``may_decide`` from this flag — approve/reject stays with the
+    manager/director hierarchy unless that person is also required to act.
+
+    Args:
+        user: Signed-in user or None.
+
+    Returns:
+        bool. Uses ``user_has_admin_checker_override``. No writes.
+    """
+    from approvals.permissions import user_has_admin_checker_override
+
+    return user_has_admin_checker_override(user)
+
+
 def _name(user) -> str:
     """
     Short display name, 1–80 characters.
@@ -183,13 +202,16 @@ def may_view_person_leave(viewer, subject) -> bool:
         subject: Employee whose leave is requested.
 
     Returns:
-        bool: Own history always. Managers see staff; directors see
-        managers. Same routing as ``may_decide``, but for any status.
+        bool: Own history always. Admin / Super Admin see everyone.
+        Managers see staff; directors see managers. Same routing as
+        ``may_decide`` for the hierarchy path, but for any status.
         No writes.
     """
     if viewer is None or subject is None:
         return False
     if viewer.id == getattr(subject, 'id', None):
+        return True
+    if is_leave_overseer(viewer):
         return True
     if is_manager(subject) or is_director(subject):
         return is_director(viewer)
@@ -215,7 +237,9 @@ def leave_rows(
     Returns:
         list[LeaveRequest]: Own rows always (unless filtered to someone
         else). Approvers also see team pending they may decide, plus full
-        history for people they supervise. At most 100. No writes.
+        history for people they supervise. Admin / Super Admin see every
+        status for everyone (``can_decide`` still follows hierarchy).
+        At most 100. No writes.
     """
     status_filter = (status or '').strip().lower()
     if status_filter and status_filter not in (
@@ -250,6 +274,16 @@ def leave_rows(
         return list(
             qs.select_related('user', 'decided_by')
             .order_by('-day', '-id')[:LIST_MAX]
+        )
+
+    # Admin / Super Admin: full shop leave board (pending included).
+    if is_leave_overseer(user):
+        qs = LeaveRequest.objects.all()
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        return list(
+            qs.select_related('user', 'decided_by')
+            .order_by('status', '-day')[:LIST_MAX]
         )
 
     own = LeaveRequest.objects.filter(user=user)
@@ -649,23 +683,19 @@ def _require_leave_allowance(user, day) -> None:
 
 def user_may_configure_leave(user) -> bool:
     """
-    True when this person may change the monthly number.
+    True when this person may change leave settings (shop / per-person days).
 
     Args:
         user: Signed-in user.
 
     Returns:
-        bool. Super Admin and anyone with ``employees.leave_approve``.
+        bool. Admin / Super Admin only (``user_has_admin_checker_override``).
+        ``leave_approve`` alone is not enough — that is for deciding requests.
         No writes.
     """
-    if user is None or not getattr(user, 'is_authenticated', False):
-        return False
-    if getattr(user, 'is_superuser', False):
-        return True
-    profile = _profile(user)
-    if profile is None:
-        return False
-    return profile.has_permission('employees', 'leave_approve')
+    from approvals.permissions import user_has_admin_checker_override
+
+    return user_has_admin_checker_override(user)
 
 
 def allowance_people() -> list:
@@ -791,7 +821,8 @@ def team_coverage_payload(viewer, *, week_start: date | None = None) -> dict:
     Monday–Sunday coverage grid for people the viewer may supervise.
 
     Args:
-        viewer: Manager, director, or superuser. Others get an empty staff list.
+        viewer: Manager, director, Admin / Super Admin, or superuser.
+            Others get an empty staff list.
         week_start: Any date in the week; normalized to Monday. Defaults to
             the Monday of ``nairobi``-local today via ``timezone.localdate``.
 
@@ -812,6 +843,7 @@ def team_coverage_payload(viewer, *, week_start: date | None = None) -> dict:
     if not (
         is_manager(viewer)
         or is_director(viewer)
+        or is_leave_overseer(viewer)
         or getattr(viewer, 'is_superuser', False)
     ):
         return {

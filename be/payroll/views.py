@@ -55,8 +55,11 @@ def _perm(module, action):
 
 class PayrollSettingsView(APIView):
     def get_permissions(self):
+        from accounts.permissions import IsAdminOrSuperAdmin
+
         if self.request.method in ('PUT', 'PATCH'):
-            return [IsAuthenticated(), HasPermission('payroll', 'manage')]
+            # Settings are Admin / Super Admin only — not payroll.manage.
+            return [IsAuthenticated(), IsAdminOrSuperAdmin()]
         return [IsAuthenticated(), HasPermission('payroll', 'view')]
 
     def get(self, request):

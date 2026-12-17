@@ -277,6 +277,23 @@ class IsSuperAdmin(permissions.BasePermission):
         return bool(profile and profile.is_super_admin)
 
 
+class IsAdminOrSuperAdmin(permissions.BasePermission):
+    """
+    Shop settings: Admin or Super Admin only.
+
+    Uses ``user_has_admin_checker_override`` (legacy admin/super_admin,
+    custom role Admin / Administrator / Super Admin, or Django superuser).
+    Managers and sales never pass.
+    """
+
+    message = 'Admin or Super Admin access required.'
+
+    def has_permission(self, request, view):
+        from approvals.permissions import user_has_admin_checker_override
+
+        return user_has_admin_checker_override(getattr(request, 'user', None))
+
+
 class IsAdmin(permissions.BasePermission):
     """Django staff/superuser OR profile.is_admin."""
     message = "Admin access required."

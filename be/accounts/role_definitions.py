@@ -642,7 +642,15 @@ def grant_leave_to_roles():
     if request_perm is None:
         return 0
     granted = 0
-    approvers = {ROLE_MANAGER, ROLE_SUPER_ADMIN, ROLE_DIRECTOR}
+    # Admin / Super Admin get leave_approve so they can open Approvals and
+    # see every status; decide still follows the manager/director hierarchy.
+    approvers = {
+        ROLE_MANAGER,
+        ROLE_SUPER_ADMIN,
+        ROLE_DIRECTOR,
+        'Admin',
+        'Administrator',
+    }
     for role in Role.objects.filter(is_active=True):
         changed = False
         if not role.permissions.filter(pk=request_perm.pk).exists():
@@ -664,9 +672,10 @@ def grant_field_load_to_roles():
     Field Sales write a load for themselves (awaits manager approval), sell
     from an open load, and submit the return count. Sales Personnel do the
     same. Manager and Super Admin can also approve issue and accept returns.
-    Additive for Sales and Manager. Field Sales is reset earlier in
-    ``sync_default_roles`` and then receives ``field_load`` +
-    ``field_load_issue`` here.
+    Admin / Administrator get ``field_load`` so they can read every status;
+    approve stays on Manager / Super Admin. Additive for Sales and Manager.
+    Field Sales is reset earlier in ``sync_default_roles`` and then receives
+    ``field_load`` + ``field_load_issue`` here.
 
     Returns:
         int: Roles that gained at least one field-load permission. Range 0–10_000.
@@ -676,6 +685,8 @@ def grant_field_load_to_roles():
         'Sales Personnel': ['field_load', 'field_load_issue'],
         'Manager': ['field_load', 'field_load_issue', 'field_load_approve'],
         'Super Admin': ['field_load', 'field_load_issue', 'field_load_approve'],
+        'Admin': ['field_load'],
+        'Administrator': ['field_load'],
     }
     granted = 0
     for name, actions in wanted.items():

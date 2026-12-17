@@ -8,15 +8,17 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Role, UserProfile
+from accounts.models import Permission, Role, UserProfile
 from accounts.role_definitions import (
     ROLE_FIELD_AGENT,
     ROLE_MANAGER,
     ROLE_SALES,
     ensure_permissions,
+    grant_field_load_to_roles,
     sync_default_roles,
 )
 from agents.field_load_service import FieldLoadError, _parse_qty
+from agents.models import FieldLoad
 from products.models import Product
 from sales.models import Customer, Sale
 from settings.models import ModuleFeature, ModuleSettings
@@ -606,6 +608,58 @@ class FieldLoadSecurityTests(SuperAdminAPITestCase):
         self.cups.refresh_from_db()
         self.assertEqual(self.cups.stock_quantity, 30)
         self.assertNotIn(self.cups.sku, accepted.content.decode())
+
+    def test_admin_sees_awaiting_loads_without_approve_action(self):
+        """Admin overseer reads every status; approve stays with field_load_approve."""
+        sync_default_roles()
+        grant_field_load_to_roles()
+        admin_user = User.objects.create_user(username='load_admin_view', password='x')
+        # Legacy Admin role name may be absent; mark profile as admin overseer.
+        UserProfile.objects.create(
+            user=admin_user,
+            role='admin',
+            custom_role=None,
+            is_active=True,
+        )
+        view_perm = Permission.objects.filter(module='agents', action='field_load').first()
+        self.assertIsNotNone(view_perm)
+        # Attach via a throwaway role so RequirePerm passes.
+        role, _ = Role.objects.get_or_create(name='Admin Field Viewer', defaults={'is_active': True})
+        role.permissions.add(view_perm)
+        admin_user.profile.custom_role = role
+        admin_user.profile.save(update_fields=['custom_role'])
+
+        issued = self.client.post(
+            '/api/agents/field-loads/',
+            {
+                'agent_id': self.agent.id,
+                'lines': [{'product_id': self.cups.id, 'quantity': 2}],
+            },
+            format='json',
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED, issued.content)
+        # SuperAdminAPITestCase may auto-approve; force awaiting if needed.
+        load = FieldLoad.objects.get(pk=issued.data['id'])
+        if load.status != 'awaiting_issue':
+            load.status = 'awaiting_issue'
+            load.save(update_fields=['status'])
+
+        admin = self._client(admin_user)
+        listing = admin.get('/api/agents/field-loads/')
+        self.assertEqual(listing.status_code, status.HTTP_200_OK, listing.content)
+        self.assertFalse(listing.data.get('can_approve'))
+        ids = {row['id'] for row in listing.data.get('results', [])}
+        self.assertIn(load.id, ids)
+        row = next(r for r in listing.data['results'] if r['id'] == load.id)
+        self.assertEqual(row['status'], 'awaiting_issue')
+        self.assertFalse(row.get('can_confirm_issue'))
+        blocked = admin.post(
+            f'/api/agents/field-loads/{load.id}/approve-issue/',
+            {},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertNotIn(self.cups.sku, blocked.content.decode())
 
     def test_another_agent_cannot_sell_this_load(self):
         issued = self.client.post(

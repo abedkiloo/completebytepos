@@ -166,6 +166,24 @@ describe('roleAccess', () => {
     expect(canAccessRoute(PERSONA.MANAGER, '/categories')).toBe(true);
     expect(canAccessRoute(PERSONA.MANAGER, '/module-settings')).toBe(false);
     expect(canAccessRoute(PERSONA.MANAGER, '/users')).toBe(false);
+    expect(canAccessRoute(PERSONA.MANAGER, '/employees/leave/settings')).toBe(false);
+  });
+
+  test('admin can open settings routes', () => {
+    expect(
+      canAccessRoute(PERSONA.MANAGER, '/module-settings', { isAdminOrSuperAdmin: true })
+    ).toBe(true);
+    expect(
+      canAccessRoute(PERSONA.MANAGER, '/system-settings', { isAdminOrSuperAdmin: true })
+    ).toBe(true);
+    expect(
+      canAccessRoute(PERSONA.MANAGER, '/employees/leave/settings', {
+        isAdminOrSuperAdmin: true,
+      })
+    ).toBe(true);
+    expect(
+      canAccessRoute(PERSONA.MANAGER, '/users', { isAdminOrSuperAdmin: true })
+    ).toBe(true);
   });
 
   test('manager with payroll.view_own can open payslips (not bounced to dashboard)', () => {

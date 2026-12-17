@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { modulesAPI, moduleFeaturesAPI } from '../../services/api';
 import { toast } from '../../utils/toast';
-import { isSuperAdminFromStorage } from '../../utils/navAccess';
+import { isAdminOrSuperAdminFromStorage } from '../../utils/navAccess';
 import { PageShell, PageHeader, PageLoading } from '../page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -48,7 +48,7 @@ const ModuleSettings = () => {
   const [moduleQuery, setModuleQuery] = useState('');
   const debouncedModuleQuery = useDebouncedValue(moduleQuery, MODULE_SEARCH_DEBOUNCE_MS);
 
-  const isSuperAdmin = isSuperAdminFromStorage();
+  const canConfigure = isAdminOrSuperAdminFromStorage();
 
   // In-memory filter only — catalog already loaded; empty query keeps same ref.
   const displayCatalog = useMemo(
@@ -84,8 +84,8 @@ const ModuleSettings = () => {
   }, [loadModules]);
 
   const handleApplyPreset = (presetId) => {
-    if (!isSuperAdmin) {
-      toast.error('Only super admins can apply presets');
+    if (!canConfigure) {
+      toast.error('Only Admin or Super Admin can apply presets');
       return;
     }
     const preset = presets.find((item) => item.id === presetId) || { id: presetId };
@@ -108,8 +108,8 @@ const ModuleSettings = () => {
   };
 
   const handleToggleModule = (module) => {
-    if (!isSuperAdmin) {
-      toast.error('Only super admins can change modules');
+    if (!canConfigure) {
+      toast.error('Only Admin or Super Admin can change modules');
       return;
     }
     setPendingCommit({ type: 'module', module });
@@ -142,8 +142,8 @@ const ModuleSettings = () => {
   };
 
   const handleToggleFeature = async (module, featureKey) => {
-    if (!isSuperAdmin) {
-      toast.error('Only super admins can change features');
+    if (!canConfigure) {
+      toast.error('Only Admin or Super Admin can change features');
       return;
     }
     if (!module.is_enabled) {
@@ -263,7 +263,7 @@ const ModuleSettings = () => {
             ) : (
               <Switch
                 checked={module.is_enabled}
-                disabled={!isSuperAdmin}
+                disabled={!canConfigure}
                 onCheckedChange={() => handleToggleModule(module)}
               />
             )}
@@ -316,7 +316,7 @@ const ModuleSettings = () => {
                     ) : (
                       <Switch
                         checked={feature.is_enabled}
-                        disabled={!isSuperAdmin || !module.is_enabled}
+                        disabled={!canConfigure || !module.is_enabled}
                         onCheckedChange={() => handleToggleFeature(module, featureKey)}
                       />
                     )}
@@ -351,24 +351,24 @@ const ModuleSettings = () => {
           title="App modules"
           description="Organize capabilities by business area. Toggles update the menu, APIs, and roles together."
         >
-          {isSuperAdmin && (
+          {canConfigure && (
             <Badge variant="success" className="gap-1">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Super admin
+              Admin
             </Badge>
           )}
         </PageHeader>
 
-        {!isSuperAdmin && (
+        {!canConfigure && (
           <Card className="border-warning/40 bg-warning/10">
             <CardContent className="flex gap-3 p-4 text-sm">
               <AlertTriangle className="h-5 w-5 shrink-0 text-warning" />
-              <p>View-only. Ask a super admin to change modules or apply a preset.</p>
+              <p>View-only. Ask an Admin or Super Admin to change modules or apply a preset.</p>
             </CardContent>
           </Card>
         )}
 
-        {isSuperAdmin && presets.length > 0 && !moduleSearchActive ? (
+        {canConfigure && presets.length > 0 && !moduleSearchActive ? (
           <Card className="border-primary/25">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">

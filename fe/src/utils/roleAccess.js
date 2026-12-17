@@ -62,13 +62,17 @@ export const APP_ROUTE_PREFIXES = [
   '/website',
 ];
 
-const SUPER_ADMIN_ONLY_PREFIXES = new Set([
+/** Shop settings — Admin or Super Admin only (not Store Manager). */
+const ADMIN_SETTINGS_PREFIXES = [
   '/users',
   '/roles',
   '/module-settings',
   '/system-settings',
   '/branches',
-]);
+  '/employees/leave/settings',
+];
+
+const SUPER_ADMIN_ONLY_PREFIXES = new Set(ADMIN_SETTINGS_PREFIXES);
 
 /**
  * Route prefixes each persona may open.
@@ -282,11 +286,33 @@ function salesRoutePrefixes() {
   return routes;
 }
 
+/**
+ * Whether ``pathname`` is a shop settings surface (Admin / Super Admin only).
+ *
+ * @param {string} pathname App path, e.g. ``/module-settings``.
+ * @returns {boolean}
+ */
+export function isAdminSettingsPath(pathname) {
+  const path = String(pathname || '');
+  return ADMIN_SETTINGS_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+  );
+}
+
 export function canAccessRoute(persona, pathname, options = {}) {
-  const { isSuperAdmin = false, moduleSettings = null, loadingModules = false } = options;
+  const {
+    isSuperAdmin = false,
+    isAdminOrSuperAdmin = false,
+    moduleSettings = null,
+    loadingModules = false,
+  } = options;
 
   if (isSuperAdmin || persona === PERSONA.SUPER_ADMIN) {
     return true;
+  }
+
+  if (isAdminSettingsPath(pathname)) {
+    return Boolean(isAdminOrSuperAdmin);
   }
 
   if (isFieldSalesFromStorage()) {

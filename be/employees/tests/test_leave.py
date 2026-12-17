@@ -8,7 +8,11 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserProfile
-from accounts.role_definitions import ensure_permissions, sync_default_roles
+from accounts.role_definitions import (
+    ensure_permissions,
+    grant_leave_to_roles,
+    sync_default_roles,
+)
 from employees.models import LeaveRequest
 from messaging.models import MessageOutbox
 from settings.models import ModuleFeature, ModuleSettings
@@ -193,13 +197,40 @@ class LeaveRequestTests(TestCase):
         self.assertEqual(denied.status_code, 403)
         self.assertNotIn('0718111001', str(denied.data))
 
-        raised = self._client(self.manager).patch(
+        manager_denied = self._client(self.manager).patch(
+            '/api/employees/leave-allowance/',
+            {'monthly_leave_days': 2},
+            format='json',
+        )
+        self.assertEqual(manager_denied.status_code, 403, manager_denied.data)
+        director_denied = self._client(self.director).patch(
+            '/api/employees/leave-allowance/',
+            {'monthly_leave_days': 2},
+            format='json',
+        )
+        self.assertEqual(director_denied.status_code, 403, director_denied.data)
+
+        roles = sync_default_roles()
+        admin = self._user(
+            'leave_settings_admin',
+            roles['Super Admin'],
+            'admin',
+            '0718111088',
+        )
+        raised = self._client(admin).patch(
             '/api/employees/leave-allowance/',
             {'monthly_leave_days': 2},
             format='json',
         )
         self.assertEqual(raised.status_code, 200, raised.data)
         self.assertEqual(raised.data['shop_days'], 2)
+        listing = self._client(admin).get('/api/employees/leave-requests/')
+        self.assertEqual(listing.status_code, 200, listing.data)
+        self.assertTrue(listing.data.get('can_configure'))
+        mgr_list = self._client(self.manager).get('/api/employees/leave-requests/')
+        self.assertEqual(mgr_list.status_code, 200, mgr_list.data)
+        self.assertFalse(mgr_list.data.get('can_configure'))
+
         opened = client.post('/api/employees/leave-requests/', {
             'kind': 'leave',
             'day': (month_start + timedelta(days=2)).isoformat(),
@@ -207,7 +238,7 @@ class LeaveRequestTests(TestCase):
         self.assertEqual(opened.status_code, 201, opened.data)
 
         other = self._user('leave_sales_2', self.sales.profile.custom_role, 'cashier', '0718111009')
-        personal = self._client(self.director).patch('/api/employees/leave-allowance/', {
+        personal = self._client(admin).patch('/api/employees/leave-allowance/', {
             'user_id': other.id,
             'monthly_leave_days': 0,
         }, format='json')
@@ -218,14 +249,14 @@ class LeaveRequestTests(TestCase):
             'day': month_start.isoformat(),
         }, format='json')
         self.assertEqual(none.status_code, 400, none.data)
-        cleared = self._client(self.director).patch('/api/employees/leave-allowance/', {
+        cleared = self._client(admin).patch('/api/employees/leave-allowance/', {
             'user_id': other.id,
             'monthly_leave_days': None,
         }, format='json')
         self.assertEqual(cleared.status_code, 200, cleared.data)
         self.assertIsNone(cleared.data['monthly_leave_days'])
         self.assertEqual(cleared.data['effective'], 2)
-        bad = self._client(self.manager).patch(
+        bad = self._client(admin).patch(
             '/api/employees/leave-allowance/',
             {'monthly_leave_days': 40},
             format='json',
@@ -233,7 +264,14 @@ class LeaveRequestTests(TestCase):
         self.assertEqual(bad.status_code, 400, bad.data)
 
     def test_thirty_days_can_be_requested(self):
-        self._client(self.manager).patch(
+        roles = sync_default_roles()
+        admin = self._user(
+            'leave_thirty_admin',
+            roles['Super Admin'],
+            'admin',
+            '0718111087',
+        )
+        self._client(admin).patch(
             '/api/employees/leave-allowance/',
             {'monthly_leave_days': 31},
             format='json',
@@ -347,3 +385,56 @@ class LeaveRequestTests(TestCase):
         self.assertEqual(denied.status_code, 403)
         anon = APIClient().get('/api/employees/leave-coverage/')
         self.assertEqual(anon.status_code, 401)
+
+    def test_super_admin_sees_pending_leave_but_does_not_decide_staff(self):
+        """Admin overseer reads every status; hierarchy still decides."""
+        roles = sync_default_roles()
+        grant_leave_to_roles()
+        admin = self._user(
+            'leave_super_admin',
+            roles['Super Admin'],
+            'super_admin',
+            '0718111099',
+        )
+        filed = self._client(self.sales).post('/api/employees/leave-requests/', {
+            'kind': 'leave',
+            'day': self.day.isoformat(),
+            'note': 'Travel',
+        }, format='json')
+        self.assertEqual(filed.status_code, 201, filed.data)
+
+        listing = self._client(admin).get('/api/employees/leave-requests/')
+        self.assertEqual(listing.status_code, 200, listing.data)
+        hit = next(
+            (row for row in listing.data['results'] if row['id'] == filed.data['id']),
+            None,
+        )
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit['status'], 'pending')
+        self.assertFalse(hit['can_decide'])
+        self.assertNotIn('0718111001', str(listing.data))
+
+        blocked = self._client(admin).post(
+            f"/api/employees/leave-requests/{filed.data['id']}/decide/",
+            {'decision': 'approved', 'note': 'Ok'},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, 403, blocked.data)
+        self.assertEqual(
+            LeaveRequest.objects.get(pk=filed.data['id']).status,
+            LeaveRequest.STATUS_PENDING,
+        )
+
+        monday = self.day - timedelta(days=self.day.weekday())
+        coverage = self._client(admin).get(
+            f'/api/employees/leave-coverage/?week_start={monday.isoformat()}'
+        )
+        self.assertEqual(coverage.status_code, 200, coverage.data)
+        self.assertTrue(coverage.data['staff'])
+        person = next(
+            (row for row in coverage.data['staff'] if row['user_id'] == self.sales.id),
+            None,
+        )
+        self.assertIsNotNone(person)
+        self.assertEqual(person['cells'][self.day.isoformat()]['status'], 'asked')
+        self.assertNotIn('0718111001', str(coverage.data))

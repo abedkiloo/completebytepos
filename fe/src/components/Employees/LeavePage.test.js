@@ -42,23 +42,32 @@ jest.mock('../../utils/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
-jest.mock('../../utils/roleAccess', () => ({
-  getStoredAuth: jest.fn(() => ({
-    permissions: [
-      { module: 'employees', action: 'leave_request', name: 'employees.leave_request' },
-      { module: 'employees', action: 'leave_approve', name: 'employees.leave_approve' },
-    ],
-    user: { id: 9, first_name: 'Mercy', last_name: 'Njeri', username: 'mercy' },
-    profile: {},
-  })),
-  hasPermission: (permissions, module, action) =>
-    Array.isArray(permissions) &&
-    permissions.some((p) => p.module === module && p.action === action),
-}));
-
 const { leaveAPI } = require('../../services/api');
-const { getStoredAuth } = require('../../utils/roleAccess');
 const { toast } = require('../../utils/toast');
+
+function seedAuth({
+  role = 'admin',
+  roleName = 'Admin',
+  permissions = [
+    { module: 'employees', action: 'leave_request', name: 'employees.leave_request' },
+    { module: 'employees', action: 'leave_approve', name: 'employees.leave_approve' },
+  ],
+} = {}) {
+  localStorage.setItem(
+    'user',
+    JSON.stringify({
+      id: 9,
+      first_name: 'Mercy',
+      last_name: 'Njeri',
+      username: 'mercy',
+    })
+  );
+  localStorage.setItem(
+    'profile',
+    JSON.stringify({ role, custom_role: { name: roleName } })
+  );
+  localStorage.setItem('permissions', JSON.stringify(permissions));
+}
 
 function renderLeave(query = '') {
   mockSearch = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
@@ -74,20 +83,7 @@ beforeEach(() => {
       features: { leave_requests: { is_enabled: true } },
     },
   }));
-  localStorage.setItem('user', JSON.stringify({
-    id: 9,
-    first_name: 'Mercy',
-    last_name: 'Njeri',
-    username: 'mercy',
-  }));
-  getStoredAuth.mockReturnValue({
-    permissions: [
-      { module: 'employees', action: 'leave_request', name: 'employees.leave_request' },
-      { module: 'employees', action: 'leave_approve', name: 'employees.leave_approve' },
-    ],
-    user: { id: 9, first_name: 'Mercy', last_name: 'Njeri', username: 'mercy' },
-    profile: {},
-  });
+  seedAuth();
   leaveAPI.list.mockResolvedValue({
     data: {
       results: [{
@@ -180,12 +176,12 @@ test('my leave shows KPIs and opens day detail with both notes', async () => {
       can_configure: false,
     },
   });
-  getStoredAuth.mockReturnValue({
+  seedAuth({
+    role: 'cashier',
+    roleName: 'Sales Personnel',
     permissions: [
       { module: 'employees', action: 'leave_request', name: 'employees.leave_request' },
     ],
-    user: { id: 9, first_name: 'Mercy', last_name: 'Njeri' },
-    profile: {},
   });
 
   renderLeave();
@@ -197,12 +193,12 @@ test('my leave shows KPIs and opens day detail with both notes', async () => {
 });
 
 test('request leave sends one day and returns to my leave', async () => {
-  getStoredAuth.mockReturnValue({
+  seedAuth({
+    role: 'cashier',
+    roleName: 'Sales Personnel',
     permissions: [
       { module: 'employees', action: 'leave_request', name: 'employees.leave_request' },
     ],
-    user: { id: 9, first_name: 'Mercy', last_name: 'Njeri' },
-    profile: {},
   });
   renderLeave();
   fireEvent.click(await screen.findByRole('button', { name: /Request leave/i }));
@@ -224,6 +220,36 @@ test('team coverage grid loads and opens asked cells', async () => {
   expect(await screen.findByTestId('leave-day-detail')).toBeInTheDocument();
 });
 
+test('leave settings link follows can_configure from the API', async () => {
+  renderLeave('view=requests');
+  expect(await screen.findByRole('link', { name: /Leave settings/i })).toBeInTheDocument();
+});
+
+test('leave settings link is hidden when can_configure is false', async () => {
+  leaveAPI.list.mockResolvedValue({
+    data: {
+      results: [{
+        id: 4,
+        user_id: 8,
+        kind: 'sick',
+        day: '2026-11-20',
+        note: 'Fever',
+        status: 'pending',
+        requester_name: 'Asha',
+        can_decide: true,
+        decision_note: '',
+        decided_by_name: '',
+        decided_at: '',
+      }],
+      allowance: { limit: 1, used: 0, remaining: 1, custom: false, month: '2026-11' },
+      can_configure: false,
+    },
+  });
+  renderLeave('view=requests');
+  expect(await screen.findByTestId('leave-approvals-detail')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Leave settings/i })).not.toBeInTheDocument();
+});
+
 test('leave settings saves shop allowance and is separate from approvals', async () => {
   render(<LeaveSettingsPage />);
   expect(await screen.findByTestId('leave-settings-shop')).toBeInTheDocument();
@@ -232,4 +258,11 @@ test('leave settings saves shop allowance and is separate from approvals', async
   await waitFor(() => expect(leaveAPI.saveAllowance).toHaveBeenCalledWith({ monthly_leave_days: 2 }));
   expect(toast.success).toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+});
+
+test('leave settings blocks non-admin users', async () => {
+  seedAuth({ role: 'manager', roleName: 'Manager' });
+  render(<LeaveSettingsPage />);
+  expect(await screen.findByText(/Admin or Super Admin/i)).toBeInTheDocument();
+  expect(screen.queryByTestId('leave-settings-shop')).not.toBeInTheDocument();
 });

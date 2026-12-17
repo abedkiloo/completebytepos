@@ -13,6 +13,7 @@ import { cacheStoreSettings } from './storeSettingsCache';
 const ctx = (persona, overrides = {}) => ({
   persona,
   isSuperAdmin: persona === PERSONA.SUPER_ADMIN,
+  isAdminOrSuperAdmin: persona === PERSONA.SUPER_ADMIN,
   permissions: [],
   isModuleEnabled: () => true,
   isFeatureEnabled: () => true,
@@ -78,7 +79,7 @@ describe('navAccess', () => {
     expect(VISIBLE_SECTIONS[PERSONA.SALES]).toContain('field');
     expect(
       canSeeNavItem(
-        { to: '/module-settings', label: 'Modules', requireSuperAdmin: true },
+        { to: '/module-settings', label: 'Modules', requireAdminSettings: true },
         'settings',
         mgr
       )
@@ -89,11 +90,48 @@ describe('navAccess', () => {
     const admin = ctx(PERSONA.SUPER_ADMIN);
     expect(
       canSeeNavItem(
-        { to: '/module-settings', label: 'Modules', requireSuperAdmin: true },
+        { to: '/module-settings', label: 'Modules', requireAdminSettings: true },
         'settings',
         admin
       )
     ).toBe(true);
+  });
+
+  test('admin settings helper sees leave and module settings', () => {
+    const admin = ctx(PERSONA.MANAGER, { isAdminOrSuperAdmin: true });
+    expect(
+      canSeeNavItem(
+        { to: '/module-settings', label: 'Modules', requireAdminSettings: true },
+        'settings',
+        admin
+      )
+    ).toBe(true);
+    expect(
+      canSeeNavItem(
+        {
+          to: '/employees/leave/settings',
+          label: 'Leave settings',
+          requireAdminSettings: true,
+        },
+        'employees',
+        admin
+      )
+    ).toBe(true);
+  });
+
+  test('manager without admin flag cannot see leave settings', () => {
+    const mgr = ctx(PERSONA.MANAGER);
+    expect(
+      canSeeNavItem(
+        {
+          to: '/employees/leave/settings',
+          label: 'Leave settings',
+          requireAdminSettings: true,
+        },
+        'employees',
+        mgr
+      )
+    ).toBe(false);
   });
 
   test('super admin respects disabled module and feature flags in nav', () => {

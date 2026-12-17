@@ -97,14 +97,36 @@ def user_may_approve(user) -> bool:
     return profile.has_permission('agents', 'field_load_approve')
 
 
+def user_may_view_all_loads(user) -> bool:
+    """
+    Whether this user may read every field load (all statuses).
+
+    Approvers already see everything. Admin / Super Admin also see the
+    board even without ``field_load_approve``; action buttons still use
+    ``user_may_approve`` / ``can_confirm_issue``.
+
+    Args:
+        user: Authenticated user or None.
+
+    Returns:
+        bool. No writes.
+    """
+    if user_may_approve(user):
+        return True
+    from approvals.permissions import user_has_admin_checker_override
+
+    return user_has_admin_checker_override(user)
+
+
 def loads_for_user(user):
     """
     Loads this user is allowed to see.
 
     Args:
-        user: Authenticated user. Approvers see every load. Writers without
-            approve see loads they carry or wrote. Everyone else sees only
-            loads where they are the agent.
+        user: Authenticated user. Approvers and Admin / Super Admin see
+            every load (all statuses). Writers without approve see loads
+            they carry or wrote. Everyone else sees only loads where they
+            are the agent.
 
     Returns:
         QuerySet of ``FieldLoad``. No writes.
@@ -114,7 +136,7 @@ def loads_for_user(user):
     qs = FieldLoad.objects.select_related(
         'agent', 'issued_by', 'reviewed_by', 'issue_approved_by',
     )
-    if user_may_approve(user):
+    if user_may_view_all_loads(user):
         return qs
     if user_may_issue(user):
         return qs.filter(Q(agent=user) | Q(issued_by=user))

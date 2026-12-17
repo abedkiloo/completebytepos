@@ -139,7 +139,7 @@ describe('FieldLoadsPage', () => {
     }));
     render(<FieldLoadsPage />);
     expect(screen.getByText(/Field loads are turned off/)).toBeInTheDocument();
-    expect(screen.queryByText('Create new field load')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ New field load' })).not.toBeInTheDocument();
   });
 
   test('corrected: an open load with no sales says so on the list and detail', async () => {
@@ -147,8 +147,17 @@ describe('FieldLoadsPage', () => {
       data: { can_issue: true, can_approve: false, results: [noSalesLoad] },
     });
     render(<FieldLoadsPage />);
-    expect(await screen.findByText('No sales yet on this load.')).toBeInTheDocument();
-    await userEvent.click(screen.getByText('Kamau'));
+    const table = await screen.findByTestId('field-load-table');
+    expect(table).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Salesperson' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Carrying' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Since' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Next step' })).toBeInTheDocument();
+    expect(within(table).getByText('1 product')).toBeInTheDocument();
+    expect(within(table).getByText('In the field')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Open load' })).toBeInTheDocument();
+    await userEvent.click(within(table).getByText('Kamau'));
     expect(await screen.findByTestId('field-load-no-sales')).toHaveTextContent(
       'No sales yet on this load.',
     );
@@ -190,7 +199,7 @@ describe('FieldLoadsPage', () => {
     expect(screen.queryByRole('button', { name: 'Approve quantities' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
-    expect(screen.queryByRole('button', { name: 'Create new field load' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ New field load' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Approve quantities' }));
     await confirmFieldLoadDialog('Approve quantities');
@@ -298,7 +307,7 @@ describe('FieldLoadsPage', () => {
     });
     render(<FieldLoadsPage />);
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Create new field load' }));
+    await userEvent.click(await screen.findByRole('button', { name: '+ New field load' }));
     expect(await screen.findByDisplayValue('Mercy Mercy')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Sales employee' })).not.toBeInTheDocument();
   });
@@ -317,7 +326,7 @@ describe('FieldLoadsPage', () => {
       },
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Create new field load' }));
+    await userEvent.click(await screen.findByRole('button', { name: '+ New field load' }));
     const people = await screen.findByRole('combobox', { name: 'Person carrying this load' });
     expect(screen.getByRole('option', { name: 'Asha Manager' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Mercy Mercy' })).toBeInTheDocument();
@@ -339,7 +348,7 @@ describe('FieldLoadsPage', () => {
       ],
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Create new field load' }));
+    await userEvent.click(await screen.findByRole('button', { name: '+ New field load' }));
     const box = await screen.findByLabelText('Find product');
     await userEvent.type(box, 'cup');
     await waitFor(() => expect(productsAPI.search).toHaveBeenCalledWith('cup', 20));
@@ -380,20 +389,20 @@ describe('FieldLoadsPage', () => {
     expect(screen.getByRole('button', { name: /John/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Needs approval$/ }));
     expect(screen.getByRole('button', { name: /Asha/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /John/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
     expect(screen.getByRole('button', { name: 'Approve quantities' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create new field load' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ New field load' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Find product')).not.toBeInTheDocument();
     expect(screen.queryByText('Available stock')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /John/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Back to loads' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Open$/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^In the field$/ }));
     expect(screen.getByRole('button', { name: /John/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Asha/ })).not.toBeInTheDocument();
   });
@@ -417,7 +426,7 @@ describe('FieldLoadsPage', () => {
       data: { ...pending, status: 'awaiting_issue', can_revise_issue: false },
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Needs approval$/ }));
     await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
     expect(screen.getByText('Take fewer cups')).toBeInTheDocument();
     expect(screen.getByText('Cups')).toBeInTheDocument();
@@ -471,7 +480,7 @@ describe('FieldLoadsPage', () => {
       },
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Create new field load' }));
+    await userEvent.click(await screen.findByRole('button', { name: '+ New field load' }));
     await userEvent.selectOptions(
       await screen.findByRole('combobox', { name: 'Person carrying this load' }),
       '1',
@@ -524,7 +533,7 @@ describe('FieldLoadsPage', () => {
       data: { id: 7, status: 'awaiting_issue', can_revise_issue: false },
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Needs approval$/ }));
     await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
     expect(screen.getByText('Field Shirt · L / Gold')).toBeInTheDocument();
     const qty = screen.getByLabelText('Quantity of Field Shirt · L / Gold');
@@ -569,7 +578,7 @@ describe('FieldLoadsPage', () => {
       data: { id: 8, status: 'awaiting_issue', can_revise_issue: false },
     });
     render(<FieldLoadsPage />);
-    await userEvent.click(await screen.findByRole('button', { name: /^Awaiting approval$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Needs approval$/ }));
     await userEvent.click(screen.getByRole('button', { name: /Asha/ }));
     await userEvent.type(screen.getByLabelText('Find product'), 'shirt');
     await userEvent.click(

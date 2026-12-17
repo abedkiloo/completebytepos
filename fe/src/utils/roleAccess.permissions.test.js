@@ -26,9 +26,11 @@ describe('roleAccess — custom role permissions', () => {
     'sales user with %s.view can open primary route',
     (module) => {
       const route = PERMISSION_MODULE_ROUTES[module];
-      storePermissions([perm(module, 'view')]);
+      // Field loads gate on agents.field_load (not agents.view).
+      const action = module === 'agents' ? 'field_load' : 'view';
+      storePermissions([perm(module, action)]);
       expect(canAccessRoute(PERSONA.SALES, route)).toBe(true);
-      expect(routesFromPermissions([perm(module, 'view')])).toContain(route);
+      expect(routesFromPermissions([perm(module, action)])).toContain(route);
     }
   );
 

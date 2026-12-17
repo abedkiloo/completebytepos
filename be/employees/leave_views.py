@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import RequirePerm
+from accounts.permissions import IsAdminOrSuperAdmin, RequirePerm
 from employees.leave import (
     allowance_payload,
     allowance_people,
@@ -184,20 +184,22 @@ class LeaveCoverageView(APIView):
 
 
 class LeaveAllowanceView(APIView):
-    """Read and change the monthly day-off number."""
+    """Read and change the monthly day-off number (Admin / Super Admin only)."""
 
-    permission_classes = [IsAuthenticated, _LeaveFeature, RequirePerm('employees', 'leave_approve')]
+    permission_classes = [IsAuthenticated, _LeaveFeature, IsAdminOrSuperAdmin]
 
     def get(self, request):
         """
         Return the shop number and up to 200 people.
 
         Args:
-            request: Authenticated approver.
+            request: Authenticated Admin or Super Admin.
 
         Returns:
             Response: ``shop_days`` 0–31 and ``people``. No phone numbers.
         """
+        if not user_may_configure_leave(request.user):
+            raise PermissionDenied('Only an Admin or Super Admin can open leave settings.')
         return Response({
             'shop_days': employees_monthly_leave_days(),
             'people': allowance_people(),
@@ -216,8 +218,11 @@ class LeaveAllowanceView(APIView):
             Response 200 with the saved shop number or the person's row.
 
         Raises:
+            PermissionDenied: Caller is not Admin / Super Admin.
             ValidationError: The number is outside 0–31 or the person is unknown.
         """
+        if not user_may_configure_leave(request.user):
+            raise PermissionDenied('Only an Admin or Super Admin can change leave settings.')
         if request.data.get('user_id') not in (None, ''):
             row = set_person_leave_days(
                 request.user,

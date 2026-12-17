@@ -78,6 +78,19 @@ export function isSuperAdminFromStorage() {
   );
 }
 
+/** Admin or Super Admin — shop settings (mirrors BE user_has_admin_checker_override). */
+const ADMIN_SETTINGS_ROLE_NAMES = new Set(['Admin', 'Administrator', 'Super Admin']);
+
+export function isAdminOrSuperAdminFromStorage() {
+  const { user, profile } = getStoredAuth();
+  if (user?.is_superuser) return true;
+  if (profile?.is_super_admin) return true;
+  const legacy = String(profile?.role || '');
+  if (legacy === 'admin' || legacy === 'super_admin') return true;
+  const roleName = String(profile?.custom_role?.name || '').trim();
+  return ADMIN_SETTINGS_ROLE_NAMES.has(roleName);
+}
+
 function sectionAllowedForPersona(sectionId, persona, permissions = []) {
   if (persona === PERSONA.SALES && sectionId === 'inventory') {
     if (
@@ -114,9 +127,15 @@ export function canSeeNavItem(item, sectionId, ctx) {
     isFeatureEnabled,
   } = ctx;
 
-  if (!sectionAllowedForPersona(sectionId, persona, permissions)) return false;
+  if (!sectionAllowedForPersona(sectionId, persona, permissions)) {
+    // Settings nav is Super Admin only in VISIBLE_SECTIONS; Admin still gets it.
+    if (!(sectionId === 'settings' && ctx.isAdminOrSuperAdmin)) {
+      return false;
+    }
+  }
 
   if (item.requireSuperAdmin && !isSuperAdmin) return false;
+  if (item.requireAdminSettings && !ctx.isAdminOrSuperAdmin) return false;
   if (item.managerOnly && persona === PERSONA.SALES) return false;
 
   if (isFieldSalesFromStorage()) {
@@ -157,7 +176,7 @@ export function canSeeNavItem(item, sectionId, ctx) {
     return true;
   }
 
-  if (persona === PERSONA.SALES) {
+  if (persona === PERSONA.SALES && !ctx.isAdminOrSuperAdmin) {
     const path = item.to.split('?')[0];
     const salesCatalog = salesCatalogAccessEnabled(
       readCachedModuleSettings('products'),
@@ -188,9 +207,11 @@ export function canSeeNavItem(item, sectionId, ctx) {
     }
   }
 
-  if (persona === PERSONA.MANAGER) {
+  if (persona === PERSONA.MANAGER && !ctx.isAdminOrSuperAdmin) {
     if (item.requireSuperAdmin) return false;
+    if (item.requireAdminSettings) return false;
     if (item.to === '/module-settings' || item.to === '/branches') return false;
+    if (item.to === '/employees/leave/settings') return false;
     if (sectionId === 'settings' && item.to === '/roles') {
       return hasPermission(permissions, 'settings', 'role_management');
     }
@@ -267,6 +288,7 @@ export function buildNavContext(moduleSettings, loadingModules) {
   return {
     persona,
     isSuperAdmin,
+    isAdminOrSuperAdmin: isAdminOrSuperAdminFromStorage(),
     permissions,
     isModuleEnabled,
     isFeatureEnabled,

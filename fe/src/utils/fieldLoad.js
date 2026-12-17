@@ -119,16 +119,75 @@ export function loadBuckets(loads) {
  * Staff label for a display status.
  *
  * @param {string} status `open`, `pending_review`, `shortage`, or `accepted`.
+ * @param {object} [opts]
+ * @param {number} [opts.shortageUnits] Positive missing units for `shortage`.
  * @returns {string} Short label.
  */
-export function statusLabel(status) {
-  if (status === 'open') return 'Selling in field';
-  if (status === 'shortage') return 'Shortage';
-  if (status === 'accepted') return 'Accepted';
+export function statusLabel(status, opts = {}) {
+  if (status === 'open') return 'In the field';
+  if (status === 'shortage') {
+    const n = Number(opts.shortageUnits);
+    if (Number.isFinite(n) && n > 0) return `Short by ${n}`;
+    return 'Shortage';
+  }
+  if (status === 'accepted') return 'Closed, all counted';
   if (status === 'pending_review') return 'Return to check';
-  if (status === 'awaiting_issue') return 'Waiting for manager';
+  if (status === 'awaiting_issue') return 'Waiting for count';
   if (status === 'issue_rejected') return 'Sent back';
   return 'Open';
+}
+
+/**
+ * Carrying summary for a list/table row.
+ *
+ * @param {Array<object>|null|undefined} lines Load lines (0–100).
+ * @returns {string} `1 product` or `N products`.
+ */
+export function fieldLoadCarryingLabel(lines) {
+  const n = fieldLoadItemCount(lines);
+  return n === 1 ? '1 product' : `${n} products`;
+}
+
+/**
+ * Next-step cue for the loads table.
+ *
+ * @param {string} status Display status from {@link displayStatus}.
+ * @returns {string} Short verb (1–20 chars).
+ */
+export function fieldLoadNextStepLabel(status) {
+  if (status === 'awaiting_issue') return 'Count stock';
+  if (status === 'pending_review' || status === 'shortage') return 'Check return';
+  if (status === 'open') return 'Open load';
+  if (status === 'issue_rejected') return 'Correct load';
+  if (status === 'accepted') return 'None';
+  return 'Open';
+}
+
+/**
+ * “Since” column for a load row.
+ *
+ * Prefers `issued_at`, then falls back to empty. Same calendar day shows
+ * `Today HH:mm`; older days use a short date.
+ *
+ * @param {object|null|undefined} load Serialized load.
+ * @param {Date} [now] Clock for “Today” (defaults to local now).
+ * @returns {string} Display string, or empty when no timestamp.
+ */
+export function fieldLoadSinceLabel(load, now = new Date()) {
+  const raw = load?.issued_at || load?.returned_at || '';
+  if (!raw) return '';
+  const when = new Date(raw);
+  if (Number.isNaN(when.getTime())) return '';
+  const sameDay = when.toDateString() === now.toDateString();
+  if (sameDay) {
+    const hours = String(when.getHours()).padStart(2, '0');
+    const minutes = String(when.getMinutes()).padStart(2, '0');
+    return `Today ${hours}:${minutes}`;
+  }
+  return when.toLocaleDateString('en-KE', {
+    day: 'numeric',
+    month: 'short',
+  });
 }
 
 /**

@@ -5,7 +5,7 @@ import { CalendarDays, Settings2 } from 'lucide-react';
 import { leaveAPI } from '../../services/api';
 import { toast } from '../../utils/toast';
 import { isModuleFeatureEnabled } from '../../utils/moduleFeatures';
-import { getStoredAuth, hasPermission } from '../../utils/roleAccess';
+import { isAdminOrSuperAdminFromStorage } from '../../utils/navAccess';
 import {
   EmptyState,
   PageHeader,
@@ -36,8 +36,7 @@ const SELECT_CLASS =
  */
 export default function LeaveSettingsPage() {
   const enabled = isModuleFeatureEnabled('employees', 'leave_requests');
-  const { permissions } = getStoredAuth();
-  const canConfigure = hasPermission(permissions, 'employees', 'leave_approve');
+  const canConfigure = isAdminOrSuperAdminFromStorage();
 
   const [shopDays, setShopDays] = useState('1');
   const [people, setPeople] = useState([]);
@@ -97,7 +96,7 @@ export default function LeaveSettingsPage() {
         <EmptyState
           icon={Settings2}
           title="You cannot change leave rules"
-          description="Only managers and directors with leave approval can open settings."
+          description="Only an Admin or Super Admin can open leave settings."
         />
         <div className="mt-4">
           <Button asChild variant="outline">

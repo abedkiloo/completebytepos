@@ -11,9 +11,12 @@ import {
   displayStatus,
   draftLineKey,
   draftLineName,
+  fieldLoadCarryingLabel,
   fieldLoadHasSales,
   fieldLoadItemCount,
+  fieldLoadNextStepLabel,
   fieldLoadNoSalesLabel,
+  fieldLoadSinceLabel,
   loadMatchesFilter,
   missingUnits,
   returnCountHasMismatch,
@@ -40,10 +43,10 @@ import VariantSelector from '../POS/VariantSelector';
 
 const FILTERS = [
   { id: 'all', label: 'All', empty: 'No field loads yet.' },
-  { id: 'open', label: 'Open', empty: 'No loads are out for sale.' },
-  { id: 'awaiting', label: 'Awaiting approval', empty: 'Nothing is waiting for approval.' },
+  { id: 'awaiting', label: 'Needs approval', empty: 'Nothing needs approval.' },
+  { id: 'open', label: 'In the field', empty: 'No loads are out for sale.' },
   { id: 'shortage', label: 'Shortage', empty: 'No shortages to review.' },
-  { id: 'accepted', label: 'Accepted', empty: 'No accepted loads.' },
+  { id: 'accepted', label: 'Closed', empty: 'No closed loads.' },
 ];
 
 /**
@@ -133,64 +136,112 @@ export default function FieldLoadsPage() {
       />
       {view === 'list' && (
         <>
-          <div className="flex flex-wrap gap-2">
-            {FILTERS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={filter === item.id}
-                className={`rounded-full px-3 py-1 text-sm ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
-                onClick={() => showList(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {FILTERS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={filter === item.id}
+                  className={`rounded-full px-3 py-1 text-sm ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
+                  onClick={() => showList(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {book.can_issue && (
+              <Button type="button" onClick={() => setView('create')}>
+                + New field load
+              </Button>
+            )}
           </div>
-          {book.can_issue && (
-            <Button type="button" variant="outline" onClick={() => setView('create')}>
-              Create new field load
-            </Button>
-          )}
+          <p className="text-sm text-muted-foreground">
+            Loads that need someone to act come first.
+          </p>
           {loading && <p className="text-sm text-muted-foreground">Opening loads…</p>}
           {!loading && visible.length === 0 && (
             <p className="text-sm text-muted-foreground">{activeFilter.empty}</p>
           )}
-          <ul className="space-y-2">
-            {visible.map((row) => {
-              const shown = displayStatus(row);
-              const needsAction = shown === 'awaiting_issue' || shown === 'pending_review';
-              return (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left ${
-                    needsAction
-                      ? 'border-warning/40 bg-warning/10'
-                      : 'border-border bg-card'
-                  }`}
-                  data-action-needed={needsAction ? 'true' : undefined}
-                  onClick={() => {
-                    setSelectedId(row.id);
-                    setView('detail');
-                  }}
-                >
-                  <span>
-                    <span className="block font-medium">{row.agent_name}</span>
-                    <span className="text-sm text-muted-foreground">{row.reference || `Load ${row.id}`}</span>
-                  </span>
-                  <span className="text-right">
-                    <StatusBadge status={shown} />
-                    <span className="mt-1 block text-sm text-muted-foreground">
-                      {fieldLoadHasSales(row)
-                        ? `Expected ${formatCurrency(row.money?.expected)}`
-                        : fieldLoadNoSalesLabel(row)}
-                    </span>
-                  </span>
-                </button>
-              </li>
-              );
-            })}
-          </ul>
+          {!loading && visible.length > 0 && (
+            <div
+              className="overflow-x-auto rounded-xl border border-border bg-card"
+              data-testid="field-load-table"
+            >
+              <table className="w-full min-w-[36rem] text-left text-sm">
+                <thead className="border-b border-border bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Salesperson</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Carrying</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Since</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Next step</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((row) => {
+                    const shown = displayStatus(row);
+                    const short = shortageUnits(row.lines || []);
+                    const needsAction = shown === 'awaiting_issue'
+                      || shown === 'pending_review'
+                      || shown === 'shortage';
+                    const next = fieldLoadNextStepLabel(shown);
+                    const openRow = () => {
+                      setSelectedId(row.id);
+                      setView('detail');
+                    };
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`border-b border-border last:border-0 ${
+                          needsAction ? 'bg-warning/10' : ''
+                        }`}
+                        data-action-needed={needsAction ? 'true' : undefined}
+                      >
+                        <td className="px-4 py-3 align-middle">
+                          <button
+                            type="button"
+                            className="text-left"
+                            onClick={openRow}
+                          >
+                            <span className="block font-medium text-foreground">
+                              {row.agent_name}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {row.reference || `Load ${row.id}`}
+                            </span>
+                          </button>
+                        </td>
+                        <td className="px-4 py-3 align-middle text-muted-foreground">
+                          {fieldLoadCarryingLabel(row.lines)}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <StatusBadge status={shown} shortageUnits={short} />
+                        </td>
+                        <td className="px-4 py-3 align-middle text-muted-foreground">
+                          {fieldLoadSinceLabel(row) || '—'}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {next === 'None' ? (
+                            <span className="text-muted-foreground">None</span>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={openRow}
+                            >
+                              {next}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
       {view === 'create' && book.can_issue && (
@@ -217,9 +268,11 @@ export default function FieldLoadsPage() {
 /**
  * Colored status chip using the app tokens.
  *
- * @param {object} props.status Display status.
+ * @param {object} props
+ * @param {string} props.status Display status.
+ * @param {number} [props.shortageUnits] Missing units when status is shortage.
  */
-function StatusBadge({ status }) {
+function StatusBadge({ status, shortageUnits: short = 0 }) {
   const tone = status === 'shortage'
     ? 'bg-warning/15 text-warning'
     : status === 'awaiting_issue' || status === 'pending_review'
@@ -234,7 +287,7 @@ function StatusBadge({ status }) {
       className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}
       data-action-needed={status === 'awaiting_issue' || status === 'pending_review' ? 'true' : undefined}
     >
-      {statusLabel(status)}
+      {statusLabel(status, { shortageUnits: short })}
     </span>
   );
 }

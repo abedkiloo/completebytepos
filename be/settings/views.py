@@ -20,7 +20,7 @@ from .settings_service import (
     coerce_module_setting_value,
 )
 from .module_settings_registry import MODULE_SETTING_DEFINITIONS
-from accounts.permissions import IsSuperAdmin
+from accounts.permissions import IsAdminOrSuperAdmin
 from .utils import get_current_tenant, get_current_branch, set_current_tenant, set_current_branch, is_branch_support_enabled
 from .module_catalog import apply_module_preset, build_modules_response
 from .setup_status import get_setup_status
@@ -52,7 +52,7 @@ class ModuleSettingsViewSet(viewsets.ModelViewSet):
         """Only super admins can modify"""
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]
-        return [IsSuperAdmin()]
+        return [IsAdminOrSuperAdmin()]
     
     def list(self, request, *args, **kwargs):
         """List modules (flat map) + grouped catalog + install presets."""
@@ -113,7 +113,7 @@ class ModuleFeatureViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         """Only super admins can modify"""
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]
-        return [IsSuperAdmin()]
+        return [IsAdminOrSuperAdmin()]
     
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -163,7 +163,7 @@ class TenantViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         """Only super admins can modify tenants"""
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]
-        return [IsSuperAdmin()]
+        return [IsAdminOrSuperAdmin()]
     
     def perform_create(self, serializer):
         instance = audited_perform_create(self, serializer, created_by=self.request.user)
@@ -260,7 +260,7 @@ class BranchViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         """Only super admins can modify branches"""
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]
-        return [IsSuperAdmin()]
+        return [IsAdminOrSuperAdmin()]
     
     def get_serializer_context(self):
         """Add tenant to serializer context"""
@@ -683,7 +683,7 @@ def module_settings_detail(request, module_name):
     if request.method == 'GET':
         return Response(build_module_settings_response(module_name))
 
-    if not IsSuperAdmin().has_permission(request, None):
+    if not IsAdminOrSuperAdmin().has_permission(request, None):
         return Response(
             {'detail': 'Only super admins can change module settings.'},
             status=status.HTTP_403_FORBIDDEN,
@@ -762,7 +762,7 @@ def store_settings(request):
         serializer = StoreSettingsSerializer(settings_obj, context={'request': request})
         return Response(serializer.data)
 
-    if not IsSuperAdmin().has_permission(request, None):
+    if not IsAdminOrSuperAdmin().has_permission(request, None):
         return Response({'detail': 'Only super admins can change store settings.'}, status=status.HTTP_403_FORBIDDEN)
 
     clear_logo = request.data.get('clear_receipt_logo') in (True, 'true', '1', 1)

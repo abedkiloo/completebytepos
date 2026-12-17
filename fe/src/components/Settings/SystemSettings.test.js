@@ -42,6 +42,11 @@ function renderSettings() {
 describe('SystemSettings backdate limit save', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.setItem('user', JSON.stringify({ id: 1 }));
+    localStorage.setItem(
+      'profile',
+      JSON.stringify({ role: 'admin', custom_role: { name: 'Admin' } })
+    );
     storeSettingsAPI.update.mockResolvedValue({ status: 200, data: settings });
   });
 

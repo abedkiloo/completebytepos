@@ -3,7 +3,11 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, Outlet }
 import ToastContainer from './components/Toast/ToastContainer';
 import { subscribeToToasts } from './utils/toast';
 import { PageLoading } from './components/page';
-import { getPersonaFromStorage, isSuperAdminFromStorage } from './utils/navAccess';
+import {
+  getPersonaFromStorage,
+  isAdminOrSuperAdminFromStorage,
+  isSuperAdminFromStorage,
+} from './utils/navAccess';
 import { authAPI } from './services/api';
 import { canAccessRoute, persistMeResponse } from './utils/roleAccess';
 import { storedMustChangePassword } from './utils/authSession';
@@ -119,10 +123,12 @@ const ProtectedRoute = () => {
 
   const persona = getPersonaFromStorage();
   const isSuperAdmin = isSuperAdminFromStorage();
+  const isAdminOrSuperAdmin = isAdminOrSuperAdminFromStorage();
   const moduleSettings = normalizeModuleSettings(readCachedModules());
   if (
     !canAccessRoute(persona, location.pathname, {
       isSuperAdmin,
+      isAdminOrSuperAdmin,
       moduleSettings,
     })
   ) {

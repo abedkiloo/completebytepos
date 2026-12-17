@@ -6,10 +6,13 @@ import {
   displayStatus,
   draftLineKey,
   draftLineName,
+  fieldLoadCarryingLabel,
   fieldLoadHasSales,
   fieldLoadItemCount,
+  fieldLoadNextStepLabel,
   fieldLoadNoSalesLabel,
   fieldLoadSaleCount,
+  fieldLoadSinceLabel,
   loadBuckets,
   loadMatchesFilter,
   missingUnits,
@@ -34,6 +37,10 @@ describe('field load math', () => {
     })).toBe('shortage');
     expect(displayStatus({ status: 'open', display_status: 'open', lines: [] })).toBe('open');
     expect(statusLabel('shortage')).toBe('Shortage');
+    expect(statusLabel('shortage', { shortageUnits: 1 })).toBe('Short by 1');
+    expect(statusLabel('open')).toBe('In the field');
+    expect(statusLabel('awaiting_issue')).toBe('Waiting for count');
+    expect(statusLabel('accepted')).toBe('Closed, all counted');
     expect(saleTotal('150', 5)).toBe(750);
     expect(saleTotal('nope', 1)).toBe(0);
     expect(saleBasketTotal([
@@ -136,6 +143,20 @@ describe('field load math', () => {
     const name = draftLineName('Cups', 'Gold');
     expect(name).toBe('Cups · Gold');
     expect(name).not.toMatch(/07\d/);
+  });
+
+  test('unit: table row helpers for carrying, next step, and since', () => {
+    expect(fieldLoadCarryingLabel([{ id: 1 }])).toBe('1 product');
+    expect(fieldLoadCarryingLabel([{ id: 1 }, { id: 2 }, { id: 3 }])).toBe('3 products');
+    expect(fieldLoadNextStepLabel('awaiting_issue')).toBe('Count stock');
+    expect(fieldLoadNextStepLabel('pending_review')).toBe('Check return');
+    expect(fieldLoadNextStepLabel('open')).toBe('Open load');
+    expect(fieldLoadNextStepLabel('accepted')).toBe('None');
+    expect(fieldLoadSinceLabel({ issued_at: '2026-12-17T08:40:00' }, new Date('2026-12-17T12:00:00')))
+      .toBe('Today 08:40');
+    expect(fieldLoadSinceLabel({ issued_at: '2026-12-16T08:40:00' }, new Date('2026-12-17T12:00:00')))
+      .toMatch(/16/);
+    expect(fieldLoadSinceLabel({})).toBe('');
   });
 
   test('confirm copy names item count and flags return mismatches', () => {
