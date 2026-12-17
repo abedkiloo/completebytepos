@@ -251,3 +251,99 @@ class LeaveRequestTests(TestCase):
         self.assertEqual(listing.status_code, 200)
         self.assertGreaterEqual(len(listing.data['results']), 30)
         self.assertNotIn('0718111001', str(listing.data))
+
+    def test_decline_requires_a_note_to_staff(self):
+        filed = self._client(self.sales).post('/api/employees/leave-requests/', {
+            'kind': 'leave',
+            'day': self.day.isoformat(),
+            'note': 'Family travel',
+        }, format='json')
+        self.assertEqual(filed.status_code, 201, filed.data)
+        blank = self._client(self.manager).post(
+            f"/api/employees/leave-requests/{filed.data['id']}/decide/",
+            {'decision': 'rejected', 'note': '   '},
+            format='json',
+        )
+        self.assertEqual(blank.status_code, 400, blank.data)
+        self.assertIn('note', blank.data)
+        self.assertEqual(
+            LeaveRequest.objects.get(pk=filed.data['id']).status,
+            LeaveRequest.STATUS_PENDING,
+        )
+        ok = self._client(self.manager).post(
+            f"/api/employees/leave-requests/{filed.data['id']}/decide/",
+            {'decision': 'rejected', 'note': 'Need you on the floor'},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, 200, ok.data)
+        self.assertEqual(ok.data['status'], 'rejected')
+        self.assertEqual(ok.data['decision_note'], 'Need you on the floor')
+        self.assertEqual(ok.data['note'], 'Family travel')
+        self.assertTrue(ok.data['decided_by_name'])
+
+    def test_manager_sees_team_history_and_can_filter_by_person(self):
+        filed = self._client(self.sales).post('/api/employees/leave-requests/', {
+            'kind': 'sick',
+            'day': self.day.isoformat(),
+            'note': 'Fever',
+        }, format='json')
+        self.assertEqual(filed.status_code, 201, filed.data)
+        decided = self._client(self.manager).post(
+            f"/api/employees/leave-requests/{filed.data['id']}/decide/",
+            {'decision': 'approved', 'note': 'Rest'},
+            format='json',
+        )
+        self.assertEqual(decided.status_code, 200, decided.data)
+
+        listing = self._client(self.manager).get('/api/employees/leave-requests/')
+        self.assertEqual(listing.status_code, 200, listing.data)
+        ids = {row['id'] for row in listing.data['results']}
+        self.assertIn(filed.data['id'], ids)
+        hit = next(row for row in listing.data['results'] if row['id'] == filed.data['id'])
+        self.assertEqual(hit['status'], 'approved')
+        self.assertEqual(hit['note'], 'Fever')
+        self.assertEqual(hit['decision_note'], 'Rest')
+        self.assertEqual(hit['user_id'], self.sales.id)
+        self.assertNotIn('0718111001', str(listing.data))
+
+        by_person = self._client(self.manager).get(
+            f'/api/employees/leave-requests/?user_id={self.sales.id}&status=approved'
+        )
+        self.assertEqual(by_person.status_code, 200, by_person.data)
+        self.assertTrue(all(row['user_id'] == self.sales.id for row in by_person.data['results']))
+        self.assertTrue(all(row['status'] == 'approved' for row in by_person.data['results']))
+
+        # Staff must not read another person's history (IDOR).
+        peer = self._user('leave_sales_peer', self.sales.profile.custom_role, 'cashier', '0718111011')
+        stolen = self._client(peer).get(f'/api/employees/leave-requests/?user_id={self.sales.id}')
+        self.assertEqual(stolen.status_code, 200, stolen.data)
+        self.assertEqual(stolen.data['results'], [])
+        self.assertNotIn('0718111001', str(stolen.data))
+
+    def test_team_coverage_week_grid_for_approvers_only(self):
+        filed = self._client(self.sales).post('/api/employees/leave-requests/', {
+            'kind': 'leave',
+            'day': self.day.isoformat(),
+        }, format='json')
+        self.assertEqual(filed.status_code, 201, filed.data)
+        monday = self.day - timedelta(days=self.day.weekday())
+        coverage = self._client(self.manager).get(
+            f'/api/employees/leave-coverage/?week_start={monday.isoformat()}'
+        )
+        self.assertEqual(coverage.status_code, 200, coverage.data)
+        self.assertEqual(len(coverage.data['days']), 7)
+        self.assertTrue(coverage.data['staff'])
+        person = next(
+            (row for row in coverage.data['staff'] if row['user_id'] == self.sales.id),
+            None,
+        )
+        self.assertIsNotNone(person)
+        cell = person['cells'][self.day.isoformat()]
+        self.assertEqual(cell['status'], 'asked')
+        self.assertEqual(cell['leave_id'], filed.data['id'])
+        self.assertNotIn('0718111001', str(coverage.data))
+
+        denied = self._client(self.sales).get('/api/employees/leave-coverage/')
+        self.assertEqual(denied.status_code, 403)
+        anon = APIClient().get('/api/employees/leave-coverage/')
+        self.assertEqual(anon.status_code, 401)

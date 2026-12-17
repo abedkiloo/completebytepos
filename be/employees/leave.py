@@ -14,7 +14,7 @@ Public entry points:
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -174,26 +174,116 @@ def may_decide(actor, leave: LeaveRequest) -> bool:
     return is_manager(actor) or is_director(actor)
 
 
-def leave_rows(user) -> list:
+def may_view_person_leave(viewer, subject) -> bool:
+    """
+    Whether ``viewer`` may see all leave history for ``subject``.
+
+    Args:
+        viewer: Signed-in user.
+        subject: Employee whose leave is requested.
+
+    Returns:
+        bool: Own history always. Managers see staff; directors see
+        managers. Same routing as ``may_decide``, but for any status.
+        No writes.
+    """
+    if viewer is None or subject is None:
+        return False
+    if viewer.id == getattr(subject, 'id', None):
+        return True
+    if is_manager(subject) or is_director(subject):
+        return is_director(viewer)
+    return is_manager(viewer) or is_director(viewer)
+
+
+def leave_rows(
+    user,
+    *,
+    user_id: int | None = None,
+    status: str | None = None,
+) -> list:
     """
     Requests this person may see.
 
     Args:
         user: Signed-in user.
+        user_id: Optional employee user id (1–2^31-1). When set, only that
+            person's rows are returned, and only if the viewer may see them.
+        status: Optional ``pending`` / ``approved`` / ``rejected``. Blank
+            means every status the viewer is allowed to see.
 
     Returns:
-        list[LeaveRequest]: Their own rows, plus pending rows they may
-        decide. At most 100. No writes.
+        list[LeaveRequest]: Own rows always (unless filtered to someone
+        else). Approvers also see team pending they may decide, plus full
+        history for people they supervise. At most 100. No writes.
     """
+    status_filter = (status or '').strip().lower()
+    if status_filter and status_filter not in (
+        LeaveRequest.STATUS_PENDING,
+        LeaveRequest.STATUS_APPROVED,
+        LeaveRequest.STATUS_REJECTED,
+    ):
+        status_filter = ''
+
+    target_id = None
+    if user_id is not None:
+        try:
+            target_id = int(user_id)
+        except (TypeError, ValueError):
+            target_id = None
+        if target_id is not None and target_id < 1:
+            target_id = None
+
+    visible_ids: set[int] = set()
+    if target_id is not None:
+        try:
+            subject = User.objects.select_related(
+                'profile', 'profile__custom_role'
+            ).get(pk=target_id)
+        except User.DoesNotExist:
+            return []
+        if not may_view_person_leave(user, subject):
+            return []
+        qs = LeaveRequest.objects.filter(user_id=target_id)
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        return list(
+            qs.select_related('user', 'decided_by')
+            .order_by('-day', '-id')[:LIST_MAX]
+        )
+
     own = LeaveRequest.objects.filter(user=user)
-    pending = LeaveRequest.objects.filter(status=LeaveRequest.STATUS_PENDING).exclude(user=user)
-    visible_ids = set(own.values_list('id', flat=True)[:LIST_MAX])
-    for row in pending.select_related('user', 'user__profile', 'user__profile__custom_role')[:LIST_MAX]:
+    if status_filter:
+        own = own.filter(status=status_filter)
+    visible_ids.update(own.values_list('id', flat=True)[:LIST_MAX])
+
+    pending = LeaveRequest.objects.filter(
+        status=LeaveRequest.STATUS_PENDING
+    ).exclude(user=user)
+    for row in pending.select_related(
+        'user', 'user__profile', 'user__profile__custom_role'
+    )[:LIST_MAX]:
         if may_decide(user, row):
             visible_ids.add(row.id)
+
+    # Approvers: full history for people they supervise (not only pending).
+    if is_manager(user) or is_director(user) or getattr(user, 'is_superuser', False):
+        history = LeaveRequest.objects.exclude(user=user).exclude(
+            status=LeaveRequest.STATUS_PENDING
+        )
+        if status_filter:
+            history = history.filter(status=status_filter)
+        for row in history.select_related(
+            'user', 'user__profile', 'user__profile__custom_role'
+        )[:LIST_MAX]:
+            if may_view_person_leave(user, row.user):
+                visible_ids.add(row.id)
+
+    qs = LeaveRequest.objects.filter(id__in=visible_ids)
+    if status_filter:
+        qs = qs.filter(status=status_filter)
     return list(
-        LeaveRequest.objects.filter(id__in=visible_ids)
-        .select_related('user', 'decided_by')
+        qs.select_related('user', 'decided_by')
         .order_by('status', '-day')[:LIST_MAX]
     )
 
@@ -252,14 +342,16 @@ def decide_leave(actor, leave: LeaveRequest, *, decision: str, note: str = '') -
         actor: Manager or director. Not the requester.
         leave: Pending request.
         decision: ``approved`` or ``rejected``.
-        note: Optional reason, 0–300 characters.
+        note: Reason to staff, 0–300 characters. Required (non-blank) when
+            declining; optional when approving.
 
     Returns:
         LeaveRequest: Updated row.
 
     Raises:
         PermissionDenied: This person cannot decide this request.
-        ValidationError: It is not pending, or the decision is unknown.
+        ValidationError: It is not pending, the decision is unknown, or a
+            decline was sent without a note.
 
     Side effects:
         Writes the decision. Texts the employee and the directors.
@@ -269,6 +361,8 @@ def decide_leave(actor, leave: LeaveRequest, *, decision: str, note: str = '') -
     text = (note or '').strip()
     if len(text) > NOTE_MAX:
         raise ValidationError({'note': f'Keep the note to {NOTE_MAX} characters.'})
+    if decision == LeaveRequest.STATUS_REJECTED and not text:
+        raise ValidationError({'note': 'Add a note to staff when you decline.'})
     if leave.status != LeaveRequest.STATUS_PENDING:
         raise ValidationError({'status': 'This request is already decided.'})
     if not may_decide(actor, leave):
@@ -674,16 +768,117 @@ def row_payload(leave: LeaveRequest, viewer) -> dict:
         viewer: Signed-in user. Used only for ``can_decide``.
 
     Returns:
-        dict. No phone numbers. No writes.
+        dict. Includes requester/manager notes and decision metadata.
+        No phone numbers. No writes.
     """
     return {
         'id': leave.id,
+        'user_id': leave.user_id,
         'kind': leave.kind,
         'day': leave.day.isoformat(),
-        'note': leave.note,
+        'note': leave.note or '',
         'status': leave.status,
         'requester_name': _name(leave.user),
-        'decision_note': leave.decision_note,
+        'decision_note': leave.decision_note or '',
         'decided_by_name': _name(leave.decided_by) if leave.decided_by_id else '',
+        'decided_at': leave.decided_at.isoformat() if leave.decided_at else '',
         'can_decide': leave.status == LeaveRequest.STATUS_PENDING and may_decide(viewer, leave),
+    }
+
+
+def team_coverage_payload(viewer, *, week_start: date | None = None) -> dict:
+    """
+    Monday–Sunday coverage grid for people the viewer may supervise.
+
+    Args:
+        viewer: Manager, director, or superuser. Others get an empty staff list.
+        week_start: Any date in the week; normalized to Monday. Defaults to
+            the Monday of ``nairobi``-local today via ``timezone.localdate``.
+
+    Returns:
+        dict: ``week_start``, ``week_end``, ``days`` (7 ISO dates), ``staff``
+        (0–100 rows). Each staff row has ``user_id``, ``name``, ``role``, and
+        ``cells`` keyed by ISO date with ``status``
+        (``working`` / ``asked`` / ``leave`` / ``rest``) plus optional leave id.
+        Pending counts as off (``asked``). No phone numbers. No writes.
+    """
+    today = timezone.localdate()
+    anchor = week_start or today
+    monday = anchor - timedelta(days=anchor.weekday())
+    sunday = monday + timedelta(days=6)
+    day_list = [monday + timedelta(days=i) for i in range(7)]
+    day_keys = [d.isoformat() for d in day_list]
+
+    if not (
+        is_manager(viewer)
+        or is_director(viewer)
+        or getattr(viewer, 'is_superuser', False)
+    ):
+        return {
+            'week_start': monday.isoformat(),
+            'week_end': sunday.isoformat(),
+            'days': day_keys,
+            'staff': [],
+        }
+
+    people = []
+    for person in User.objects.filter(is_active=True).select_related(
+        'profile', 'profile__custom_role'
+    ).order_by('first_name', 'last_name', 'username')[:PEOPLE_MAX]:
+        if not may_view_person_leave(viewer, person) and person.id != viewer.id:
+            continue
+        people.append(person)
+
+    leaves = list(
+        LeaveRequest.objects.filter(
+            user_id__in=[p.id for p in people],
+            day__gte=monday,
+            day__lte=sunday,
+            status__in=(
+                LeaveRequest.STATUS_PENDING,
+                LeaveRequest.STATUS_APPROVED,
+            ),
+        ).select_related('user')
+    )
+    by_user_day: dict[tuple[int, str], LeaveRequest] = {}
+    for row in leaves:
+        by_user_day[(row.user_id, row.day.isoformat())] = row
+
+    staff = []
+    for person in people:
+        role = ''
+        profile = getattr(person, 'profile', None)
+        if profile is not None:
+            custom = getattr(profile, 'custom_role', None)
+            role = (getattr(custom, 'name', '') or getattr(profile, 'role', '') or '')[:80]
+        cells = {}
+        for key in day_keys:
+            d = datetime.strptime(key, '%Y-%m-%d').date()
+            hit = by_user_day.get((person.id, key))
+            if hit is not None:
+                cells[key] = {
+                    'status': (
+                        'asked'
+                        if hit.status == LeaveRequest.STATUS_PENDING
+                        else 'leave'
+                    ),
+                    'leave_id': hit.id,
+                    'kind': hit.kind,
+                }
+            elif d.weekday() >= 5:
+                cells[key] = {'status': 'rest', 'leave_id': None, 'kind': ''}
+            else:
+                cells[key] = {'status': 'working', 'leave_id': None, 'kind': ''}
+        staff.append({
+            'user_id': person.id,
+            'name': _name(person),
+            'role': role,
+            'cells': cells,
+        })
+
+    return {
+        'week_start': monday.isoformat(),
+        'week_end': sunday.isoformat(),
+        'days': day_keys,
+        'staff': staff,
     }

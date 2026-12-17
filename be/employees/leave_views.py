@@ -24,6 +24,7 @@ from employees.leave import (
     row_payload,
     set_person_leave_days,
     set_shop_leave_days,
+    team_coverage_payload,
     user_may_configure_leave,
 )
 from employees.models import LeaveRequest
@@ -54,17 +55,34 @@ class LeaveRequestListView(APIView):
         Return up to 100 requests this person may see.
 
         Args:
-            request: Authenticated request.
+            request: Authenticated request. Optional query params:
+                ``day`` (YYYY-MM-DD) for the allowance month,
+                ``user_id`` (positive int) to filter one person,
+                ``status`` (``pending`` / ``approved`` / ``rejected``).
 
         Returns:
-            Response: ``{"results": [...]}``. No phone numbers.
+            Response: ``{"results": [...], "allowance": {...},
+            "can_configure": bool}``. No phone numbers.
         """
         raw_day = str(request.query_params.get('day') or '').strip()[:10]
         try:
             day = datetime.strptime(raw_day, '%Y-%m-%d').date() if raw_day else timezone.localdate()
         except ValueError:
             day = timezone.localdate()
-        rows = [row_payload(row, request.user) for row in leave_rows(request.user)]
+
+        raw_user = request.query_params.get('user_id')
+        user_id = None
+        if raw_user not in (None, ''):
+            try:
+                user_id = int(raw_user)
+            except (TypeError, ValueError):
+                user_id = None
+
+        status = str(request.query_params.get('status') or '').strip()[:12]
+        rows = [
+            row_payload(row, request.user)
+            for row in leave_rows(request.user, user_id=user_id, status=status or None)
+        ]
         return Response({
             'results': rows,
             'allowance': allowance_payload(request.user, day),
@@ -111,14 +129,15 @@ class LeaveDecisionView(APIView):
 
         Args:
             request: JSON ``decision`` (``approved`` or ``rejected``) and
-                optional ``note`` of 0–300 characters.
+                optional ``note`` of 0–300 characters. A note is required
+                when declining.
             pk: Leave request id, a positive integer.
 
         Returns:
             Response 200 with the updated row.
 
         Raises:
-            ValidationError: Unknown id, or the request is already decided.
+            ValidationError: Unknown id, missing decline note, or already decided.
             PermissionDenied: This person cannot decide this employee.
         """
         try:
@@ -135,6 +154,33 @@ class LeaveDecisionView(APIView):
         except PermissionDenied:
             raise
         return Response(row_payload(updated, request.user))
+
+
+class LeaveCoverageView(APIView):
+    """Monday–Sunday team coverage for managers and directors."""
+
+    permission_classes = [IsAuthenticated, _LeaveFeature, RequirePerm('employees', 'leave_approve')]
+
+    def get(self, request):
+        """
+        Return a week coverage grid.
+
+        Args:
+            request: Authenticated approver. Optional ``week_start``
+                (YYYY-MM-DD); any day in the week is normalized to Monday.
+
+        Returns:
+            Response: ``week_start``, ``week_end``, ``days``, ``staff``.
+            No phone numbers.
+        """
+        raw = str(request.query_params.get('week_start') or '').strip()[:10]
+        week_start = None
+        if raw:
+            try:
+                week_start = datetime.strptime(raw, '%Y-%m-%d').date()
+            except ValueError:
+                week_start = None
+        return Response(team_coverage_payload(request.user, week_start=week_start))
 
 
 class LeaveAllowanceView(APIView):
