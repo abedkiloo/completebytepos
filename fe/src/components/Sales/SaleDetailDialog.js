@@ -596,7 +596,9 @@ export default function SaleDetailDialog({
               <span>
                 <span className="font-medium">2. Clear payment — sale was not paid (optional)</span>
                 <span className="mt-0.5 block text-muted-foreground">
-                  Leave unchecked to keep the keyed paid amount pre-filled so it is not entered twice.
+                  Leave unchecked to keep the keyed paid amount pre-filled so the agent can edit it
+                  (for example 2,200 → 3,000). Clearing only zeros the till amount on the holding —
+                  it does not put cash onto the customer wallet. Use this when nothing was actually paid.
                 </span>
               </span>
             </label>

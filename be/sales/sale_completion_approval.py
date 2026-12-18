@@ -363,17 +363,105 @@ def detach_sale_debt_settlement_allocations(sale: Sale) -> int:
     return int(deleted or 0)
 
 
+def reverse_sale_settlement_allocations(sale: Sale, *, reason: str = '') -> Decimal:
+    """
+    Undo debt-settlement credits that were FIFO-applied onto this sale.
+
+    Returning a completed sale used to detach allocations only. That left the
+    collection credit on the wallet after sale debt was reversed, so the
+    customer suddenly showed free prepaid balance (e.g. KES 2,200). This
+    reverses each allocated chunk from the settlement row and the wallet.
+
+    Args:
+        sale: Sale being unposted. Must have a primary key; None/unsaved → 0.
+        reason: Short note fragment stored on reduced settlement rows (0–200 chars).
+
+    Returns:
+        Total settlement amount reversed (Decimal ≥ 0, quantized to 0.01).
+
+    Raises:
+        None.
+
+    Side effects:
+        Reduces or deletes ``debt_settlement`` credits, deletes allocation rows,
+        and decreases ``customer.wallet_balance`` by the reversed total.
+    """
+    from sales.models import DebtSettlementAllocation
+
+    if sale is None or not getattr(sale, 'pk', None):
+        return Decimal('0.00')
+
+    rows = list(
+        DebtSettlementAllocation.objects.filter(sale=sale)
+        .select_related('wallet_transaction', 'wallet_transaction__customer')
+        .order_by('id')
+    )
+    if not rows:
+        return Decimal('0.00')
+
+    total = Decimal('0.00')
+    reason_bit = (reason or '').strip()[:200]
+    for alloc in rows:
+        chunk = (alloc.amount or Decimal('0')).quantize(Decimal('0.01'))
+        txn = alloc.wallet_transaction
+        alloc.delete()
+        if chunk <= 0 or txn is None:
+            continue
+        customer = txn.customer
+        if customer is None:
+            continue
+        customer.refresh_from_db()
+        customer.wallet_balance = (
+            (customer.wallet_balance or Decimal('0')) - chunk
+        ).quantize(Decimal('0.01'))
+        customer.save(update_fields=['wallet_balance', 'updated_at'])
+        total += chunk
+
+        txn_amount = (txn.amount or Decimal('0')).quantize(Decimal('0.01'))
+        if txn_amount <= chunk:
+            txn.delete()
+            continue
+        txn.amount = (txn_amount - chunk).quantize(Decimal('0.01'))
+        txn.balance_after = customer.wallet_balance
+        note = (txn.notes or '').strip()
+        suffix = f'Reversed {chunk} off returned sale {sale.sale_number or sale.pk}'
+        if reason_bit:
+            suffix = f'{suffix}: {reason_bit}'
+        txn.notes = f'{note} · {suffix}'.strip(' ·')[:2000]
+        txn.save(update_fields=['amount', 'balance_after', 'notes'])
+
+    return total.quantize(Decimal('0.01'))
+
+
 def reverse_sale_wallet_effects(sale: Sale, *, user, reason: str) -> None:
     """Undo wallet payment / debt / overpayment for a sale returned for correction.
 
     Adjusts the wallet and **deletes** the original rows so re-completion can
     post fresh debt. Do not leave ``source_type=other`` residue — those rows
-    polluted customer debt ledgers and looked like repayments. Also detaches
-    debt-settlement allocations so repayments are not left hanging on the sale.
+    polluted customer debt ledgers and looked like repayments. Also reverses
+    debt-settlement amounts that were allocated onto this sale so collections
+    do not remain as free wallet credit after the sale debt is cleared.
+
+    Args:
+        sale: Completed sale being unposted for correction.
+        user: Actor (kept for call-site compatibility; audit is higher up).
+        reason: Non-empty return reason; truncated onto settlement notes (0–200).
+
+    Returns:
+        None.
+
+    Raises:
+        None.
+
+    Side effects:
+        May decrease wallet (settlement reverse), increase wallet (debt/payment
+        reverse), delete sale-linked wallet rows, and delete/reduce settlements.
     """
     from sales.models import CustomerWalletTransaction
 
-    del user, reason  # kept for call-site compatibility / audit at higher layer
+    del user  # kept for call-site compatibility / audit at higher layer
+    reverse_sale_settlement_allocations(sale, reason=reason)
+    # Any leftover allocation links (orphans) must not hang on the holding sale.
     detach_sale_debt_settlement_allocations(sale)
     customer = sale.customer
     if customer is None:
@@ -576,8 +664,11 @@ def admin_return_sale_for_correction(
         reason=reason,
         previous_status=fingerprint_source_status,
     )
-    # Completed path already detached via unpost; awaiting_payment still needs it.
-    detach_sale_debt_settlement_allocations(sale)
+    # Completed path already reversed settlements via unpost; awaiting_payment
+    # still needs to undo any collection links without leaving free credit.
+    if previous != 'completed':
+        reverse_sale_settlement_allocations(sale, reason=reason)
+        detach_sale_debt_settlement_allocations(sale)
     if clear_payment:
         clear_sale_tender_fields(sale)
     notify_sale_returned_for_correction(sale, user, reason)
