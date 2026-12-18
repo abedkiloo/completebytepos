@@ -13,6 +13,7 @@ import {
   callCoveragePercent,
   callDayPlanCounts,
   callDayPlanTicker,
+  callDayRecordedCount,
   callTodayRecordedCount,
   callTodayRecordedLabel,
   callPlaceLabel,
@@ -640,7 +641,7 @@ function WeekPlan({ summary, day, rows, page, pageCount, total, onDay, onPage, o
             <span className="block text-xl font-semibold tabular-nums">{item.not_called}</span>
             <span className="block text-xs opacity-80">Not called</span>
             <span className="mt-1 block text-[10px] opacity-80 tabular-nums">
-              {item.called} called
+              {callDayRecordedCount(item)} called
             </span>
           </button>
         ))}

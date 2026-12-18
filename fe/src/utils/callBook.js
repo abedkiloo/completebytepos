@@ -70,11 +70,31 @@ export function callBookCountLine(summary) {
 }
 
 /**
+ * Calendar-day call volume for one weekday (matches day-log `count`).
+ *
+ * Prefers ``called_on_day`` from the API. Falls back to plan ``called`` when
+ * older payloads omit the field.
+ *
+ * @param {object|null|undefined} day Day row from ``summary.days``.
+ * @returns {number} Non-negative integer. 0 when missing.
+ */
+export function callDayRecordedCount(day) {
+  if (!day) return 0;
+  if (day.called_on_day != null && day.called_on_day !== '') {
+    return Math.max(0, Number(day.called_on_day) || 0);
+  }
+  return Math.max(0, Number(day.called) || 0);
+}
+
+/**
  * Day-plan row for one weekday from the book summary.
+ *
+ * ``called`` / ``called_on_day`` are calendar-day volume (same as the day
+ * call log). ``not_called`` / ``callable`` stay plan remaining / plan size.
  *
  * @param {object|null|undefined} summary API summary with `days`.
  * @param {number} weekday Weekday index 0–4 (Monday–Friday).
- * @returns {{weekday: number, called: number, not_called: number, callable: number}|null}
+ * @returns {{weekday: number, called: number, called_on_day: number, not_called: number, callable: number}|null}
  *   Counts for that day, or null when summary/day is missing. Never a phone.
  */
 export function callDayPlanCounts(summary, weekday) {
@@ -83,27 +103,30 @@ export function callDayPlanCounts(summary, weekday) {
   const days = Array.isArray(summary.days) ? summary.days : [];
   const match = days.find((item) => Number(item?.weekday) === index);
   if (!match) {
-    return { weekday: index, called: 0, not_called: 0, callable: 0 };
+    return { weekday: index, called: 0, called_on_day: 0, not_called: 0, callable: 0 };
   }
+  const calledOnDay = callDayRecordedCount(match);
   return {
     weekday: index,
-    called: Math.max(0, Number(match.called) || 0),
+    called: calledOnDay,
+    called_on_day: calledOnDay,
     not_called: Math.max(0, Number(match.not_called) || 0),
     callable: Math.max(0, Number(match.callable) || 0),
   };
 }
 
 /**
- * Live ticker for one day's plan: how many called vs still to call.
+ * Live ticker for one day: calendar-day called vs plan still to call.
  *
- * @param {object|null|undefined} day Day counts (`called`, `not_called`, optional `callable`).
+ * @param {object|null|undefined} day Day counts (`called` / `called_on_day`,
+ *   `not_called`, optional `callable`).
  * @param {object} [options]
  * @param {boolean} [options.includeCallable=false] Append "of N on plan" when true.
  * @returns {string} Short ticker. Empty when day is missing. No phone numbers.
  */
 export function callDayPlanTicker(day, options = {}) {
   if (!day) return '';
-  const called = Math.max(0, Number(day.called) || 0);
+  const called = callDayRecordedCount(day);
   const notCalled = Math.max(0, Number(day.not_called) || 0);
   const includeCallable = Boolean(options.includeCallable);
   const callable = Math.max(0, Number(day.callable) || 0);

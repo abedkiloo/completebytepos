@@ -19,6 +19,7 @@ from accounts.role_definitions import (
 )
 from sales.call_book import (
     build_call_book,
+    build_day_call_log,
     call_later_due,
     count_calls_on_day,
     sub_county_call_groups,
@@ -326,6 +327,7 @@ class CallBookCorrectedTests(SuperAdminAPITestCase):
         wide = _day_counts(crowded)
         self.assertEqual(len(wide[0]['sub_counties']), 40)
         self.assertEqual(wide[1]['sub_counties'], [])
+        self.assertEqual(wide[0]['called_on_day'], 0)
 
     def test_saturday_can_be_read_and_cannot_be_marked(self):
         shop = _customer('Saturday Duka', '0718000012')
@@ -1015,6 +1017,10 @@ class CallBookDayClaimAndPriorityTests(SuperAdminAPITestCase):
         )
         # Off-plan Friday shop must not inflate Monday's plan ``called``.
         self.assertEqual(monday_plan['called'], 1)
+        # Chip / day-log volume counts every mark on that calendar day.
+        self.assertEqual(monday_plan['called_on_day'], 2)
+        day_log = build_day_call_log(day=MONDAY, page_size=50)
+        self.assertEqual(day_log['count'], monday_plan['called_on_day'])
         with patch('sales.call_book.nairobi_today', return_value=MONDAY):
             res = self.client.get('/api/sales/call-book/', {'scope': 'week'})
         self.assertEqual(res.status_code, status.HTTP_200_OK)

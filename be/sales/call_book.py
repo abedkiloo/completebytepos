@@ -847,7 +847,7 @@ def build_call_book(*, today: date | None = None, scope: str = 'today', status: 
                 if row['missed_last_week'] and not row['called_this_week']
             ),
             'follow_ups': sum(1 for row in rows if row['outcome'] == CustomerCall.OUTCOME_ASK_LATER),
-            'days': _day_counts(rows),
+            'days': _day_counts(rows, week_start=monday),
         },
         'count': total,
         'page': page,
@@ -996,28 +996,42 @@ def build_day_call_log(*, day: date | None = None, page: int = 1, page_size: int
     }
 
 
-def _day_counts(rows: list) -> list:
+def _day_counts(rows: list, week_start: date | None = None) -> list:
     """
     Monday–Friday coverage for the week planner.
 
+    ``called`` / ``not_called`` are plan coverage for that weekday's queue.
+    ``called_on_day`` is calendar-day volume for ``week_start + weekday`` —
+    the same count as ``build_day_call_log`` / ``count_calls_on_day``.
+
     Args:
         rows: Every callable customer this week, before paging. Each row
-        has ``weekday`` 0–4 and ``called_this_week``.
+            has ``weekday`` 0–4 and ``called_this_week``. Length 0–100000.
+        week_start: Monday of the week (Nairobi). When omitted,
+            ``called_on_day`` is 0 for every weekday (no DB read).
 
     Returns:
         list: Five dicts, Monday first. Each has ``weekday``, ``callable``,
-        ``called``, ``not_called``, and ``sub_counties`` (0–40 names).
-        Counts are 0–100000. No writes.
+        ``called``, ``not_called``, ``called_on_day``, and ``sub_counties``
+        (0–40 names). Counts are 0–100000. No writes.
+
+    Raises:
+        None.
     """
     days = []
     for index in range(WEEKDAY_COUNT):
         day_rows = [row for row in rows if row['weekday'] == index]
         called = sum(1 for row in day_rows if row['called_this_week'])
+        if week_start is not None:
+            called_on_day = count_calls_on_day(week_start + timedelta(days=index))
+        else:
+            called_on_day = 0
         days.append({
             'weekday': index,
             'callable': len(day_rows),
             'called': called,
             'not_called': len(day_rows) - called,
+            'called_on_day': called_on_day,
             'sub_counties': _day_sub_counties(day_rows),
         })
     return days

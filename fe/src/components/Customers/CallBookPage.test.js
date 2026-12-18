@@ -42,11 +42,18 @@ const book = {
     today_not_called: 1,
     called_today: 3,
     days: [
-      { weekday: 0, callable: 2, called: 1, not_called: 1, sub_counties: ['Starehe'] },
-      { weekday: 1, callable: 0, called: 0, not_called: 0 },
-      { weekday: 2, callable: 0, called: 0, not_called: 0 },
-      { weekday: 3, callable: 0, called: 0, not_called: 0 },
-      { weekday: 4, callable: 0, called: 0, not_called: 0 },
+      {
+        weekday: 0,
+        callable: 2,
+        called: 1,
+        not_called: 1,
+        called_on_day: 3,
+        sub_counties: ['Starehe'],
+      },
+      { weekday: 1, callable: 0, called: 0, not_called: 0, called_on_day: 0 },
+      { weekday: 2, callable: 0, called: 0, not_called: 0, called_on_day: 0 },
+      { weekday: 3, callable: 0, called: 0, not_called: 0, called_on_day: 0 },
+      { weekday: 4, callable: 0, called: 0, not_called: 0, called_on_day: 0 },
     ],
   },
   results: [
@@ -151,13 +158,14 @@ describe('CallBookPage', () => {
     render(<CallBookPage />);
     await screen.findByText('Not Called Shop');
     expect(screen.getByTestId('call-day-ticker')).toBeInTheDocument();
-    expect(screen.getByTestId('call-day-ticker-called')).toHaveTextContent('1 called');
+    // called_on_day (3) matches day-log volume, not plan called (1).
+    expect(screen.getByTestId('call-day-ticker-called')).toHaveTextContent('3 called');
     expect(screen.getByTestId('call-day-ticker-not-called')).toHaveTextContent('1 not called');
     expect(screen.getByTestId('call-day-ticker-recorded-today')).toHaveTextContent(
       '3 recorded today',
     );
     expect(screen.getByTestId('call-workspace-day-ticker')).toHaveTextContent(
-      '1 called · 1 not called · 2 on plan · 3 recorded today',
+      '3 called · 1 not called · 2 on plan · 3 recorded today',
     );
     expect(screen.getByTestId('call-day-ticker').textContent).not.toMatch(/0718/);
   });

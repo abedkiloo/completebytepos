@@ -3,6 +3,7 @@ import {
   callCoveragePercent,
   callDayPlanCounts,
   callDayPlanTicker,
+  callDayRecordedCount,
   callTodayRecordedCount,
   callTodayRecordedLabel,
   callerChangedLine,
@@ -48,18 +49,34 @@ describe('call book labels', () => {
     expect(callDayPlanCounts(summary, 0)).toEqual({
       weekday: 0,
       called: 2,
+      called_on_day: 2,
       not_called: 3,
       callable: 5,
     });
     expect(callDayPlanCounts(summary, 1)).toEqual({
       weekday: 1,
       called: 0,
+      called_on_day: 0,
       not_called: 0,
       callable: 0,
     });
     expect(callDayPlanTicker(callDayPlanCounts(summary, 0))).toBe('2 called · 3 not called');
     expect(callDayPlanTicker(callDayPlanCounts(summary, 0), { includeCallable: true }))
       .toBe('2 called · 3 not called · 5 on plan');
+  });
+
+  test('corrected: chip called uses called_on_day matching day-log volume', () => {
+    const summary = {
+      days: [
+        { weekday: 0, callable: 2, called: 1, not_called: 1, called_on_day: 3 },
+      ],
+    };
+    const monday = callDayPlanCounts(summary, 0);
+    expect(callDayRecordedCount(summary.days[0])).toBe(3);
+    expect(monday.called).toBe(3);
+    expect(monday.called_on_day).toBe(3);
+    expect(monday.not_called).toBe(1);
+    expect(callDayPlanTicker(monday)).toBe('3 called · 1 not called');
   });
 
   test('corrected: ticker never embeds a phone number', () => {
