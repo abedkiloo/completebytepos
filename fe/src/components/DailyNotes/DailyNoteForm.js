@@ -12,6 +12,20 @@ import PriorityPicker from './PriorityPicker';
 import { PRIORITY_MEDIUM, normalizePriority } from '../../utils/dailyNotesPriority';
 import { isModuleFeatureEnabled } from '../../utils/moduleFeatures';
 import { resolveMediaUrl } from '../../utils/mediaUrl';
+import {
+  ASSIGN_EVERYONE_HINT,
+  ASSIGN_HELPER,
+  ASSIGN_MODE_EVERYONE,
+  ASSIGN_MODE_ROLE,
+  ASSIGN_MODE_SOMEONE,
+  ASSIGN_PERSON_PLACEHOLDER,
+  ASSIGN_ROLE_PLACEHOLDER,
+  ASSIGN_SECTION_LABEL,
+  ASSIGN_STICKY_REQUIRED,
+  ASSIGN_STICKY_VALIDATION,
+  MUST_TICK_LABEL,
+  MUST_TICK_SELF,
+} from '../../utils/dailyNotesAssignCopy';
 
 const DailyNoteForm = ({
   note,
@@ -159,10 +173,7 @@ const DailyNoteForm = ({
       const hasRole = assignMode === 'role' && formData.assigned_role;
       const hasEveryone = assignMode === 'everyone' && !note;
       if (!hasPerson && !hasRole && !hasEveryone) {
-        reportFormWarning(
-          setFormBanner,
-          'Assign this note to a person, a role, or everyone.'
-        );
+        reportFormWarning(setFormBanner, ASSIGN_STICKY_VALIDATION);
         return;
       }
     }
@@ -413,13 +424,20 @@ const DailyNoteForm = ({
                   onChange={handleChange}
                   data-testid="note-is-sticky"
                 />
-                Must tick — the person assigned cannot use the system until they tick this
+                {MUST_TICK_LABEL}
               </label>
             </div>
             {canAssignToOthers ? (
-              <div className="form-group">
-                <label>Assign to</label>
-                <div className="flex flex-wrap gap-3 mb-2">
+              <div
+                className="form-group rounded-md border border-border bg-muted/30 p-3"
+                data-testid="note-assign-section"
+              >
+                <label className="mb-1 block font-medium">
+                  {ASSIGN_SECTION_LABEL}
+                  {formData.is_sticky ? ' *' : ''}
+                </label>
+                <p className="mb-2 text-xs text-muted-foreground">{ASSIGN_HELPER}</p>
+                <div className="mb-2 flex flex-wrap gap-3">
                   <label className="flex items-center gap-1 text-sm">
                     <input
                       type="radio"
@@ -429,7 +447,7 @@ const DailyNoteForm = ({
                       onChange={() => setAssignMode('person')}
                       data-testid="note-assign-person"
                     />
-                    Someone
+                    {ASSIGN_MODE_SOMEONE}
                   </label>
                   <label className="flex items-center gap-1 text-sm">
                     <input
@@ -440,7 +458,7 @@ const DailyNoteForm = ({
                       onChange={() => setAssignMode('role')}
                       data-testid="note-assign-role"
                     />
-                    Everyone in a role
+                    {ASSIGN_MODE_ROLE}
                   </label>
                   {showEveryone ? (
                     <label className="flex items-center gap-1 text-sm">
@@ -452,7 +470,7 @@ const DailyNoteForm = ({
                         onChange={() => setAssignMode('everyone')}
                         data-testid="note-assign-everyone"
                       />
-                      Everyone
+                      {ASSIGN_MODE_EVERYONE}
                     </label>
                   ) : null}
                 </div>
@@ -463,8 +481,9 @@ const DailyNoteForm = ({
                     onChange={handleChange}
                     disabled={loadingStaff}
                     data-testid="note-assigned-to"
+                    aria-label={ASSIGN_SECTION_LABEL}
                   >
-                    <option value="">Select staff member…</option>
+                    <option value="">{ASSIGN_PERSON_PLACEHOLDER}</option>
                     {staff.map((u) => (
                       <option key={u.id} value={u.id}>
                         {userLabel(u)}
@@ -478,8 +497,9 @@ const DailyNoteForm = ({
                     onChange={handleChange}
                     disabled={loadingStaff}
                     data-testid="note-assigned-role"
+                    aria-label={ASSIGN_MODE_ROLE}
                   >
-                    <option value="">Select role…</option>
+                    <option value="">{ASSIGN_ROLE_PLACEHOLDER}</option>
                     {roles.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name}
@@ -488,20 +508,16 @@ const DailyNoteForm = ({
                   </select>
                 ) : (
                   <p className="text-sm text-muted-foreground" data-testid="note-assign-everyone-hint">
-                    Sends a copy to every active staff member in the system.
+                    {ASSIGN_EVERYONE_HINT}
                   </p>
                 )}
                 {formData.is_sticky ? (
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Must-tick notes need a person, a role, or everyone so someone can tick them.
-                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">{ASSIGN_STICKY_REQUIRED}</p>
                 ) : null}
               </div>
             ) : null}
             {formData.is_sticky && !canAssignToOthers ? (
-              <p className="text-sm text-muted-foreground">
-                This note will block you until you tick it.
-              </p>
+              <p className="text-sm text-muted-foreground">{MUST_TICK_SELF}</p>
             ) : null}
           </div>
           <div className="slide-in-panel-footer">

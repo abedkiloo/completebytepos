@@ -20,6 +20,7 @@ import {
 } from '../../utils/approvalReturn';
 import { carriedOverLabel } from '../../utils/dailyNotesTasks';
 import { priorityMeta } from '../../utils/dailyNotesPriority';
+import { noteAssignedToLabel } from '../../utils/dailyNotesAssignCopy';
 import { cn } from '../../lib/cn';
 import PriorityBadge from './PriorityBadge';
 import { isModuleFeatureEnabled } from '../../utils/moduleFeatures';
@@ -139,9 +140,7 @@ export default function DailyNotesBoard({
                               note.assigned_to_name ||
                               note.assigned_role_name) ? (
                               <span>
-                                {note.assigned_to_name || note.assigned_role_name
-                                  ? `For ${note.assigned_to_name || note.assigned_role_name}`
-                                  : note.author_name}
+                                {noteAssignedToLabel(note) || note.author_name}
                               </span>
                             ) : null}
                             {carried ? (

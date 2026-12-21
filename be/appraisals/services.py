@@ -283,35 +283,60 @@ def _bulk_collections_by_day(
     return out
 
 
+# Sentinel: employee not resolved yet (look up). Explicit None = known absent.
+_EMPLOYEE_UNSET = object()
+
+
 def _bulk_employees_by_user(users: Iterable[User]) -> dict[int, Any]:
-    """Map user.id → Employee matched by email (case-insensitive), one query."""
-    email_to_uid: dict[str, int] = {}
-    for user in users:
-        email = (getattr(user, 'email', '') or '').strip().lower()
-        if email and email not in email_to_uid:
-            email_to_uid[email] = user.id
-    if not email_to_uid:
+    """
+    Map user.id → Employee in at most two queries (user FK, then email).
+
+    Args:
+        users: Iterable of auth users (0–tens of thousands). Emails are
+            matched case-insensitively when the OneToOne ``user`` link is unset.
+
+    Returns:
+        Dict of user.id → Employee. Missing ids mean no employee row (callers
+        should pass ``employee=None`` so ``_employee_for_user`` does not
+        re-query).
+    """
+    user_list = list(users)
+    if not user_list:
         return {}
+    by_uid: dict[int, Any] = {}
     try:
         from employees.models import Employee
 
-        rows = (
-            Employee.objects.annotate(email_l=Lower('email'))
-            .filter(email_l__in=list(email_to_uid.keys()))
-            .order_by('id')
-        )
+        uid_list = [u.id for u in user_list]
+        for emp in Employee.objects.filter(user_id__in=uid_list):
+            if emp.user_id is not None:
+                by_uid[emp.user_id] = emp
+
+        email_to_uid: dict[str, int] = {}
+        for user in user_list:
+            if user.id in by_uid:
+                continue
+            email = (getattr(user, 'email', '') or '').strip().lower()
+            if email and email not in email_to_uid:
+                email_to_uid[email] = user.id
+        if email_to_uid:
+            rows = (
+                Employee.objects.annotate(email_l=Lower('email'))
+                .filter(email_l__in=list(email_to_uid.keys()))
+                .order_by('id')
+            )
+            # Prefer highest id per email (matches .order_by('-id').first()).
+            best: dict[str, Any] = {}
+            for emp in rows:
+                key = (emp.email or '').strip().lower()
+                best[key] = emp
+            for email, emp in best.items():
+                uid = email_to_uid.get(email)
+                if uid is not None and uid not in by_uid:
+                    by_uid[uid] = emp
     except Exception:
-        return {}
-    # Prefer highest id per email (matches .order_by('-id').first())
-    best: dict[str, Any] = {}
-    for emp in rows:
-        key = (emp.email or '').strip().lower()
-        best[key] = emp
-    return {
-        email_to_uid[email]: emp
-        for email, emp in best.items()
-        if email in email_to_uid
-    }
+        return by_uid
+    return by_uid
 
 
 def attach_day_collections(
@@ -354,7 +379,17 @@ def _month_days(year: int, month: int, today, *, include_future: bool) -> Iterab
         yield current
 
 
-def _join_date(user: User | None, *, employee=None):
+def _join_date(user: User | None, *, employee=_EMPLOYEE_UNSET):
+    """
+    Hire date from Employee when present, else ``user.date_joined`` as a date.
+
+    Args:
+        user: Auth user, or None.
+        employee: Preloaded Employee, ``None`` if known absent, or unset to look up.
+
+    Returns:
+        ``date`` or None.
+    """
     if user is None:
         return None
     try:
@@ -371,8 +406,20 @@ def _join_date(user: User | None, *, employee=None):
     return raw.date() if hasattr(raw, 'date') else raw
 
 
-def _employee_for_user(user: User | None, *, employee=None):
-    if employee is not None:
+def _employee_for_user(user: User | None, *, employee=_EMPLOYEE_UNSET):
+    """
+    Resolve Employee for salary/hire fields without N+1 when preloaded.
+
+    Args:
+        user: Auth user, or None.
+        employee: Preloaded Employee; pass ``None`` when the bulk path already
+            confirmed there is no row (skips DB). Omit / unset to look up by
+            ``user`` FK then email.
+
+    Returns:
+        Employee instance or None.
+    """
+    if employee is not _EMPLOYEE_UNSET:
         return employee
     if user is None:
         return None
@@ -391,8 +438,19 @@ def _employee_for_user(user: User | None, *, employee=None):
 
 
 def _apply_employee_salary(
-    user: User | None, template: dict[str, Any], *, employee=None
+    user: User | None, template: dict[str, Any], *, employee=_EMPLOYEE_UNSET
 ) -> dict[str, Any]:
+    """
+    Overlay Employee.salary onto a role template when present.
+
+    Args:
+        user: Auth user, or None.
+        template: Role-applied policy dict (mutated copy returned).
+        employee: Preloaded Employee, ``None`` if known absent, or unset to look up.
+
+    Returns:
+        Copy of ``template`` with ``basic_pay`` possibly replaced.
+    """
     applied = dict(template)
     emp = _employee_for_user(user, employee=employee)
     if emp is not None and emp.salary is not None:
@@ -447,7 +505,27 @@ def _build_month(
     base_template=None,
     role_name: str | None = None,
     collections_by_month: dict | None = None,
+    include_days: bool = True,
 ) -> dict[str, Any]:
+    """
+    Score one calendar month of daily stars.
+
+    Args:
+        year / month: Calendar month to score (month 1–12).
+        today: Anchor date for partial months.
+        daily_net: Map of date → net sales Decimal.
+        template: Role-applied scoring rules.
+        complete_month: When True, include future days in the working-day window.
+        hire_date: Optional join date; days before hire are skipped.
+        base_template: Store template for versioned ``template_at_date``.
+        role_name: Role label for applied-day resolution.
+        collections_by_month: Optional (year, month) → collected map.
+        include_days: When False, omit the per-day detail list (team board /
+            year rollups). Star totals and four-star day counts still compute.
+
+    Returns:
+        Month snapshot dict. ``days`` is ``[]`` when ``include_days`` is False.
+    """
     last = monthrange(year, month)[1]
     month_on = datetime(year, month, last).date()
     if month_on > today:
@@ -464,6 +542,8 @@ def _build_month(
     star_total = Decimal('0')
     month_sales = Decimal('0')
     daily_rows = []
+    four_star_days = 0
+    scored_days = 0
     version_label = str((base_template or template).get('active_from') or '')
     for day in days:
         if hire_date and day < hire_date:
@@ -473,15 +553,20 @@ def _build_month(
         )
         sales = daily_net.get(day, Decimal('0'))
         rating = daily_star(sales, applied)
-        star_total += Decimal(str(rating['stars']))
+        stars = Decimal(str(rating['stars']))
+        star_total += stars
         month_sales += sales
-        daily_rows.append({
-            'date': day.isoformat(),
-            'config_version': str(applied.get('active_from') or version_label),
-            **rating,
-        })
+        scored_days += 1
+        if float(stars) >= 4:
+            four_star_days += 1
+        if include_days:
+            daily_rows.append({
+                'date': day.isoformat(),
+                'config_version': str(applied.get('active_from') or version_label),
+                **rating,
+            })
 
-    days_elapsed = len(daily_rows)
+    days_elapsed = scored_days
     days_remaining = max(0, working_days - len(days))
     official_avg = monthly_average(star_total, working_days)
     pace_avg = monthly_average(star_total, max(days_elapsed, 1))
@@ -503,7 +588,6 @@ def _build_month(
         template=month_end_applied,
     )
     daily_target = float(month_end_applied.get('daily_target') or 0)
-    four_star_days = sum(1 for row in daily_rows if float(row.get('stars') or 0) >= 4)
     return {
         'year': year,
         'month': month,
@@ -593,6 +677,7 @@ def _build_year(
                 **_empty_collection_fields(template),
             }
         else:
+            # Year rollups never ship per-day rows — skip building them.
             snapshot = _build_month(
                 year=year,
                 month=month,
@@ -604,6 +689,7 @@ def _build_year(
                 base_template=base_template,
                 role_name=role_name,
                 collections_by_month=collections_by_month,
+                include_days=False,
             )
             snapshot.pop('days', None)
         months.append(snapshot)
@@ -648,7 +734,11 @@ def staff_snapshot(
     daily_net=None,
     collections_by_month=None,
     collections_by_day=None,
-    employee=None,
+    employee=_EMPLOYEE_UNSET,
+    include_days: bool = True,
+    include_greeting: bool = True,
+    sync_increment: bool = True,
+    include_policy: bool = True,
 ) -> dict[str, Any]:
     """
     Build today/month/year star progress for one staff member.
@@ -661,7 +751,15 @@ def staff_snapshot(
         template: Optional loaded policy dict; ``None`` loads store template.
         daily_net / collections_by_*: Optional pre-aggregated maps for team
             bulk paths; ``None`` queries for this user only.
-        employee: Optional ``Employee`` to avoid N+1 salary/hire lookups.
+        employee: Preloaded ``Employee``, or ``None`` when bulk already confirmed
+            absent (skips lookup). Omit to resolve by user FK / email.
+        include_days: When False, current-month snapshot omits ``days`` detail
+            (team board). Default True for ``/me``.
+        include_greeting: When False, skip greeting/tips (team board).
+        sync_increment: When False, skip salary-increment DB lookup/upsert
+            (team board does not return increment rows).
+        include_policy: When False, omit ``public_policy`` (team board already
+            attaches one shared policy on the response).
 
     Returns:
         Dict with ``staff``, ``policy``, ``applied_policy``, ``today``,
@@ -671,11 +769,58 @@ def staff_snapshot(
 
     Side effects:
         May persist/update ``AppraisalSalaryIncrement`` for completed past years
-        via ``sync_salary_increment`` (``persist=True`` when ``today.year > year``).
+        via ``sync_salary_increment`` when ``sync_increment`` is True and
+        ``persist=True`` (``today.year > year``).
     """
     today = today or timezone.localdate()
     year = int(year or today.year)
     base = template or load_template()
+    # Reuse an outer team cache when present; otherwise cache template versions
+    # for this request so /me does not deepcopy policy per working day.
+    own_cache = _template_cache_inactive()
+    cache_token = begin_template_at_date_cache() if own_cache else None
+    try:
+        return _staff_snapshot_body(
+            user,
+            year=year,
+            today=today,
+            base=base,
+            daily_net=daily_net,
+            collections_by_month=collections_by_month,
+            collections_by_day=collections_by_day,
+            employee=employee,
+            include_days=include_days,
+            include_greeting=include_greeting,
+            sync_increment=sync_increment,
+            include_policy=include_policy,
+        )
+    finally:
+        if cache_token is not None:
+            end_template_at_date_cache(cache_token)
+
+
+def _template_cache_inactive() -> bool:
+    """True when no request-local template_at_date cache is active."""
+    from .policy import _template_at_date_cache
+
+    return _template_at_date_cache.get() is None
+
+
+def _staff_snapshot_body(
+    user: User,
+    *,
+    year: int,
+    today,
+    base: dict[str, Any],
+    daily_net,
+    collections_by_month,
+    collections_by_day,
+    employee,
+    include_days: bool,
+    include_greeting: bool,
+    sync_increment: bool,
+    include_policy: bool,
+) -> dict[str, Any]:
     if not user_has_personal_target(user):
         return {
             'staff': {
@@ -684,7 +829,7 @@ def staff_snapshot(
                 'name': _display_name(user),
                 'role': staff_role_name(user),
             },
-            'policy': public_policy(base),
+            'policy': public_policy(base) if include_policy else None,
             'applied_policy': None,
             'has_personal_target': False,
             'today': None,
@@ -693,7 +838,7 @@ def staff_snapshot(
             'greeting': None,
             'today_tips': None,
             'show_on_home': False,
-            'staff_facing': staff_facing(),
+            'staff_facing': staff_facing() if include_policy else False,
         }
     applied = _apply_employee_salary(
         user, template_for_user(user, base), employee=employee
@@ -739,6 +884,7 @@ def staff_snapshot(
         base_template=base,
         role_name=role_name,
         collections_by_month=collections_by_month,
+        include_days=include_days,
     )
     year_snap = _build_year(
         year=year,
@@ -750,20 +896,29 @@ def staff_snapshot(
         role_name=role_name,
         collections_by_month=collections_by_month,
     )
-    greeting = greeting_copy(
-        today_rating,
-        month,
-        year_snap,
-        show_increment=bool(base.get('show_year_end_increment')),
-    )
-    year_snap['increment_message'] = (
-        increment_progress_message(year_snap, applied)
-        if base.get('show_year_end_increment')
-        else ''
-    )
-    year_snap['increment'] = sync_salary_increment(
-        user, year_snap, role_name, persist=today.year > year
-    )
+    greeting = None
+    tips = None
+    if include_greeting:
+        greeting = greeting_copy(
+            today_rating,
+            month,
+            year_snap,
+            show_increment=bool(base.get('show_year_end_increment')),
+        )
+        tips = pick_daily_tips(base, today)
+        year_snap['increment_message'] = (
+            increment_progress_message(year_snap, applied)
+            if base.get('show_year_end_increment')
+            else ''
+        )
+    else:
+        year_snap['increment_message'] = ''
+    if sync_increment:
+        year_snap['increment'] = sync_salary_increment(
+            user, year_snap, role_name, persist=today.year > year
+        )
+    else:
+        year_snap['increment'] = None
     return {
         'staff': {
             'id': user.id,
@@ -772,7 +927,7 @@ def staff_snapshot(
             'role': role_name,
             'join_date': hire_date.isoformat() if hire_date else None,
         },
-        'policy': public_policy(base),
+        'policy': public_policy(base) if include_policy else None,
         'applied_policy': applied_policy_payload(
             today_applied, role_name=role_name, base=base
         ),
@@ -781,11 +936,46 @@ def staff_snapshot(
         'month': month,
         'year': year_snap,
         'greeting': greeting,
-        'today_tips': pick_daily_tips(base, today),
-        'show_on_home': show_on_home(),
+        'today_tips': tips,
+        'show_on_home': show_on_home() if include_greeting else False,
         'staff_facing': staff_facing(),
         'has_personal_target': True,
     }
+
+
+def _staff_ids_with_sales(start: datetime, end: datetime) -> list[int]:
+    """
+    Distinct staff credited on posted sales in ``[start, end)``.
+
+    Uses two index-friendly queries (served_by / cashier) instead of a
+    ``Coalesce`` annotation that blocks index use on large year ranges.
+
+    Args:
+        start: Inclusive lower bound (aware datetime).
+        end: Exclusive upper bound (aware datetime).
+
+    Returns:
+        Deduplicated user ids (0–tens of thousands in extreme shops). Empty
+        list when nobody sold.
+    """
+    # Clear Sale.Meta.ordering so DISTINCT staff_id queries stay index-friendly.
+    base = (
+        posted_sales()
+        .filter(occurred_at__gte=start, occurred_at__lt=end)
+        .order_by()
+    )
+    served = set(
+        base.exclude(served_by_id=None)
+        .values_list('served_by_id', flat=True)
+        .distinct()
+    )
+    cashiers = set(
+        base.filter(served_by_id__isnull=True)
+        .exclude(cashier_id=None)
+        .values_list('cashier_id', flat=True)
+        .distinct()
+    )
+    return [sid for sid in (served | cashiers) if sid]
 
 
 def team_snapshots(*, year: int | None = None, today=None, template=None) -> dict[str, Any]:
@@ -805,14 +995,7 @@ def team_snapshots(*, year: int | None = None, today=None, template=None) -> dic
     year = int(year or today.year)
     template = template or load_template()
     start, end = _year_bounds(year)
-    staff_ids = list(
-        posted_sales()
-        .filter(occurred_at__gte=start, occurred_at__lt=end)
-        .annotate(staff_id=Coalesce('served_by_id', 'cashier_id'))
-        .values_list('staff_id', flat=True)
-        .distinct()
-    )
-    staff_ids = [sid for sid in staff_ids if sid]
+    staff_ids = _staff_ids_with_sales(start, end)
     users = {
         u.id: u
         for u in User.objects.filter(id__in=staff_ids, is_active=True).select_related(
@@ -835,6 +1018,7 @@ def team_snapshots(*, year: int | None = None, today=None, template=None) -> dic
     results = []
     try:
         for user in scored:
+            # Lean path: no day detail, greeting, tips, or increment N+1.
             snap = staff_snapshot(
                 user,
                 year=year,
@@ -844,43 +1028,51 @@ def team_snapshots(*, year: int | None = None, today=None, template=None) -> dic
                 collections_by_month=coll_month_by_user.get(user.id) or {},
                 collections_by_day=coll_day_by_user.get(user.id) or {},
                 employee=employees_by_user.get(user.id),
+                include_days=False,
+                include_greeting=False,
+                sync_increment=False,
+                include_policy=False,
             )
+            month = snap.get('month') or {}
+            year_block = snap.get('year') or {}
             results.append({
                 'staff': snap['staff'],
                 'today': snap['today'],
                 'month': {
-                    'sales': snap['month']['sales'],
-                    'expected_sales': snap['month'].get('expected_sales'),
-                    'stars': snap['month']['stars'],
-                    'bonus': snap['month']['bonus'],
-                    'bonus_earned': snap['month'].get('bonus_earned'),
-                    'bonus_qualified': snap['month'].get('bonus_qualified', True),
-                    'bonus_block_reasons': snap['month'].get('bonus_block_reasons') or [],
-                    'collection_ratio': snap['month'].get('collection_ratio'),
-                    'collection_required_ratio': snap['month'].get(
+                    'sales': month.get('sales'),
+                    'expected_sales': month.get('expected_sales'),
+                    'stars': month.get('stars'),
+                    'bonus': month.get('bonus'),
+                    'bonus_earned': month.get('bonus_earned'),
+                    'bonus_qualified': month.get('bonus_qualified', True),
+                    'bonus_block_reasons': month.get('bonus_block_reasons') or [],
+                    'collection_ratio': month.get('collection_ratio'),
+                    'collection_required_ratio': month.get(
                         'collection_required_ratio'
                     ),
-                    'collection_collected': snap['month'].get('collection_collected'),
-                    'collection_sold': snap['month'].get('collection_sold'),
-                    'collection_shortfall': snap['month'].get('collection_shortfall'),
-                    'official_average': snap['month']['official_average'],
-                    'four_star_month': snap['month']['four_star_month'],
-                    'four_star_days': snap['month'].get('four_star_days'),
-                    'next_bonus': snap['month'].get('next_bonus'),
-                    'amount_to_next_bonus': snap['month'].get('amount_to_next_bonus'),
-                    'progress_to_four_star': snap['month']['progress_to_four_star'],
-                    'tone': snap['month']['tone'],
+                    'collection_collected': month.get('collection_collected'),
+                    'collection_sold': month.get('collection_sold'),
+                    'collection_shortfall': month.get('collection_shortfall'),
+                    'official_average': month.get('official_average'),
+                    'four_star_month': month.get('four_star_month'),
+                    'four_star_days': month.get('four_star_days'),
+                    'next_bonus': month.get('next_bonus'),
+                    'amount_to_next_bonus': month.get('amount_to_next_bonus'),
+                    'progress_to_four_star': month.get('progress_to_four_star'),
+                    'tone': month.get('tone'),
                 },
                 'year': {
-                    'annual_average': snap['year']['annual_average'],
-                    'ytd_average': snap['year']['ytd_average'],
-                    'four_star_months': snap['year']['four_star_months'],
-                    'four_star_months_required': snap['year']['four_star_months_required'],
-                    'qualifies': snap['year']['qualifies'],
-                    'projected_qualifies': snap['year']['projected_qualifies'],
-                    'new_basic': snap['year']['new_basic'],
-                    'progress_to_increment': snap['year']['progress_to_increment'],
-                    'tone': snap['year']['tone'],
+                    'annual_average': year_block.get('annual_average'),
+                    'ytd_average': year_block.get('ytd_average'),
+                    'four_star_months': year_block.get('four_star_months'),
+                    'four_star_months_required': year_block.get(
+                        'four_star_months_required'
+                    ),
+                    'qualifies': year_block.get('qualifies'),
+                    'projected_qualifies': year_block.get('projected_qualifies'),
+                    'new_basic': year_block.get('new_basic'),
+                    'progress_to_increment': year_block.get('progress_to_increment'),
+                    'tone': year_block.get('tone'),
                 },
                 'annual_status': _annual_status(snap),
             })
@@ -1063,9 +1255,19 @@ def sync_salary_increment(
 
 
 def list_salary_increments(*, year: int | None = None) -> list[dict[str, Any]]:
+    """
+    List year-end increment rows for managers.
+
+    Args:
+        year: Calendar year filter. ``None`` defaults to the local current year
+            so the increments API stays bounded (not a full history dump).
+
+    Returns:
+        Serialized increment dicts (0–N rows for that year).
+    """
     qs = AppraisalSalaryIncrement.objects.select_related('user', 'approved_by')
-    if year:
-        qs = qs.filter(year=year)
+    year = int(year or timezone.localdate().year)
+    qs = qs.filter(year=year)
     return [serialize_increment(row) for row in qs]
 
 

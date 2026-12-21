@@ -199,6 +199,47 @@ describe('DailyNoteForm', () => {
     expect(screen.queryByTestId('note-assign-everyone')).not.toBeInTheDocument();
   });
 
+  test('shows clear Assign to section and can reassign on edit', async () => {
+    render(
+      <DailyNoteForm
+        canAssignToOthers
+        note={{
+          id: 11,
+          note_date: '2026-09-24',
+          content: 'Handover',
+          assigned_to: 7,
+          assigned_to_name: 'Ann Cash',
+        }}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />,
+    );
+    expect(await screen.findByTestId('note-assign-section')).toBeInTheDocument();
+    expect(screen.getByText(/^Assign to$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pick who should see and action this note/i)).toBeInTheDocument();
+    expect(screen.getByTestId('note-assign-person')).toBeChecked();
+    expect(screen.getByTestId('note-assigned-to')).toHaveValue('7');
+    expect(screen.getByText('Everyone in a role')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('note-assign-role'));
+    fireEvent.change(await screen.findByTestId('note-assigned-role'), {
+      target: { value: '3' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+    await waitFor(() =>
+      expect(dailyNotesAPI.update).toHaveBeenCalledWith(
+        11,
+        expect.objectContaining({ assigned_role: 3, content: 'Handover' }),
+      ),
+    );
+  });
+
+  test('hides Assign to when user cannot assign to others', () => {
+    render(
+      <DailyNoteForm defaultDate="2026-09-24" onClose={jest.fn()} onSave={jest.fn()} />,
+    );
+    expect(screen.queryByTestId('note-assign-section')).not.toBeInTheDocument();
+  });
+
   test('warns when content is empty', () => {
     render(<DailyNoteForm defaultDate="2026-09-24" onClose={jest.fn()} onSave={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));

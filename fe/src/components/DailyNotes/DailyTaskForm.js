@@ -143,14 +143,22 @@ const DailyTaskForm = ({ task, defaultDate, canAssignToOthers = false, onClose, 
               />
             </div>
             {canAssignToOthers && (
-              <div className="form-group">
-                <label>Assign to *</label>
+              <div
+                className="form-group rounded-md border border-border bg-muted/30 p-3"
+                data-testid="task-assign-section"
+              >
+                <label className="mb-1 block font-medium">Assign to *</label>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Pick the staff member who should complete this task.
+                </p>
                 <select
                   name="assigned_to"
                   value={formData.assigned_to}
                   onChange={handleChange}
                   required={canAssignToOthers}
                   disabled={loadingUsers}
+                  data-testid="task-assigned-to"
+                  aria-label="Assign to"
                 >
                   <option value="">Select staff member…</option>
                   {users.map((u) => (

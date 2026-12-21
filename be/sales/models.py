@@ -456,6 +456,11 @@ class Sale(models.Model):
             models.Index(fields=['cashier', 'created_at']),
             models.Index(fields=['served_by', 'occurred_at']),
             models.Index(fields=['status', 'cashier']),
+            # Appraisals / reports: posted_sales().filter(occurred_at__range=…)
+            models.Index(
+                fields=['status', 'occurred_at'],
+                name='sales_sale_status_occurred_idx',
+            ),
             models.Index(fields=['refund_status', 'created_at']),
             models.Index(fields=['entry_source', 'occurred_at']),
         ]

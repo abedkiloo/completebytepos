@@ -23,43 +23,33 @@ export default function AppraisalsPage() {
   const [teamLoading, setTeamLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const loadTeam = useCallback(async () => {
-    if (!canTeam) return;
-    setTeamLoading(true);
+  const load = useCallback(async () => {    setLoading(true);
+    if (canTeam) setTeamLoading(true);
     try {
-      const tasks = [appraisalsAPI.team()];
-      if (canManage && appraisalsAPI.increments) {
-        tasks.push(appraisalsAPI.increments());
+      // Fetch /me and team/increments together so managers are not blocked
+      // waiting for a sequential second round-trip after /me.
+      const tasks = [appraisalsAPI.me()];
+      if (canTeam) {
+        tasks.push(appraisalsAPI.team());
+        if (canManage && appraisalsAPI.increments) {
+          tasks.push(appraisalsAPI.increments());
+        }
       }
-      const [teamRes, incRes] = await Promise.all(tasks);
-      setTeam(teamRes.data || { results: [], insights: null });
+      const [meRes, teamRes, incRes] = await Promise.all(tasks);
+      setMe(meRes.data);
+      if (teamRes) {
+        setTeam(teamRes.data || { results: [], insights: null });
+      }
       if (incRes) {
         setIncrements(incRes.data?.results || []);
       }
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Could not load team board');
-      setTeam({ results: [], insights: null });
+      toast.error(error.response?.data?.error || 'Could not load target delivery');
     } finally {
+      setLoading(false);
       setTeamLoading(false);
     }
   }, [canTeam, canManage]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Paint the shell (and My progress / rules) as soon as /me returns;
-      // team board loads in parallel afterward so admins are not blocked.
-      const meRes = await appraisalsAPI.me();
-      setMe(meRes.data);
-      setLoading(false);
-      if (canTeam) {
-        loadTeam();
-      }
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Could not load target delivery');
-      setLoading(false);
-    }
-  }, [canTeam, loadTeam]);
 
   useEffect(() => {
     load();

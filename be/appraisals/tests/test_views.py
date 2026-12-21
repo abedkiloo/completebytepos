@@ -84,6 +84,9 @@ class AppraisalMeAPITests(SalesAPITestCase):
         self.assertEqual(response.data['today']['sales'], 0)
 
     def test_field_sales_uses_own_daily_target(self):
+        """Field Sales locked pack has no appraisals.view; scoring still uses role target."""
+        from appraisals.services import staff_snapshot
+
         payload = default_template()
         payload['role_daily_targets']['Field Sales'] = 25000
         save_template(payload)
@@ -95,15 +98,16 @@ class AppraisalMeAPITests(SalesAPITestCase):
             is_active=True,
         )
         _sale(field, 25000, timezone.now())
+        snap = staff_snapshot(field, year=timezone.localdate().year)
+        self.assertEqual(snap['today']['target'], 25000)
+        self.assertEqual(snap['today']['stars'], 4)
+        self.assertEqual(snap['today']['label'], 'TARGET MET')
+        self.assertEqual(snap['policy']['role_daily_targets']['Field Sales'], 25000)
+        self.assertEqual(snap['policy']['role_daily_targets']['Sales Personnel'], 20000)
         token = RefreshToken.for_user(field)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
         me = self.client.get('/api/appraisals/me/')
-        self.assertEqual(me.status_code, status.HTTP_200_OK)
-        self.assertEqual(me.data['today']['target'], 25000)
-        self.assertEqual(me.data['today']['stars'], 4)
-        self.assertEqual(me.data['today']['label'], 'TARGET MET')
-        self.assertEqual(me.data['policy']['role_daily_targets']['Field Sales'], 25000)
-        self.assertEqual(me.data['policy']['role_daily_targets']['Sales Personnel'], 20000)
+        self.assertEqual(me.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_sales_cannot_read_team_or_write_policy(self):
         self.assertEqual(self.client.get('/api/appraisals/team/').status_code, status.HTTP_403_FORBIDDEN)

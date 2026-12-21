@@ -194,7 +194,29 @@ def _normalize_role_daily_targets(
     return dict(sorted(targets.items(), key=lambda item: item[0].lower()))
 
 
+_catalog_role_names_cache: list[str] | None = None
+
+
+def clear_catalog_role_names_cache() -> None:
+    """Drop the process-local role catalog cache (tests / role sync)."""
+    global _catalog_role_names_cache
+    _catalog_role_names_cache = None
+
+
 def catalog_role_names() -> list[str]:
+    """
+    Active sales/POS/appraisal role labels for target ladders.
+
+    Cached process-locally so ``public_policy`` / team boards do not re-query
+    ``accounts_role`` once per staff row. Call ``clear_catalog_role_names_cache``
+    after role sync or in tests that mutate roles.
+
+    Returns:
+        Sorted role name list (length typically under a few dozen).
+    """
+    global _catalog_role_names_cache
+    if _catalog_role_names_cache is not None:
+        return list(_catalog_role_names_cache)
     names = ['Field Sales', 'Manager', 'Sales Personnel']
     try:
         from accounts.models import Role
@@ -214,7 +236,8 @@ def catalog_role_names() -> list[str]:
                 names.append(label)
     except Exception:
         pass
-    return sorted(names, key=str.lower)
+    _catalog_role_names_cache = sorted(names, key=str.lower)
+    return list(_catalog_role_names_cache)
 
 
 def merge_role_daily_targets(template: dict[str, Any]) -> dict[str, float]:

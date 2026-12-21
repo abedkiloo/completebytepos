@@ -557,6 +557,12 @@ def grant_appraisals_to_sales_roles():
     manager = Role.objects.filter(name=ROLE_MANAGER).first()
     if manager and view_all:
         manager.permissions.add(*view, *view_all)
+    try:
+        from appraisals.policy import clear_catalog_role_names_cache
+
+        clear_catalog_role_names_cache()
+    except Exception:
+        pass
     return granted
 
 
