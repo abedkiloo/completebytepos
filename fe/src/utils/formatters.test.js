@@ -12,6 +12,11 @@ describe('formatters', () => {
     expect(formatCurrency(null)).toMatch(/0\.00/);
   });
 
+  it('corrected: formatCurrency parses decimal strings from payroll APIs', () => {
+    expect(formatCurrency('40000.00')).toMatch(/40,000\.00/);
+    expect(formatCurrency('10322.60')).toMatch(/10,322\.60/);
+  });
+
   it('formatDate returns empty for falsy', () => {
     expect(formatDate(null)).toBe('');
   });

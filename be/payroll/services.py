@@ -283,10 +283,12 @@ def estimate_current_pay(emp, *, on_date: date | None = None) -> dict:
             Must be a ``datetime.date``.
 
     Returns:
-        Dict with string money fields (``effective_basic``, ``estimated_gross``,
-        ``estimated_deductions``, ``estimated_net``), package/role metadata,
-        and ``earnings`` / ``deductions`` line lists. Amounts use 2 decimal
-        places as strings.
+        Dict with string money fields (``effective_basic``, ``full_basic``,
+        ``estimated_gross``, ``estimated_deductions``, ``estimated_net``),
+        package/role metadata, ``proration`` for the ``on_date`` month, and
+        ``earnings`` / ``deductions`` line lists. Amounts use 2 decimal
+        places as strings. Mid-join hires in that month use the same
+        prorated basic as Calculate.
 
     Bounds:
         Money values are non-negative Decimals serialized as strings. No
@@ -299,6 +301,17 @@ def estimate_current_pay(emp, *, on_date: date | None = None) -> dict:
     assignments = list(_active_assignments(emp, on_date))
     basic, basic_source = _resolve_basic(
         emp, assignments=assignments, package=package
+    )
+    period_start, period_end = period_bounds(on_date.year, on_date.month)
+    min_days = int(getattr(settings, 'min_month_days', 28) or 28)
+    full_basic = basic
+    basic, proration_meta = apply_basic_proration(
+        basic,
+        hire_date=getattr(emp, 'hire_date', None),
+        period_start=period_start,
+        period_end=period_end,
+        min_month_days=min_days,
+        enabled=_mid_join_proration_enabled(settings),
     )
     merged_rows, package_meta = _merged_pay_lines(
         emp, period_end=on_date, settings=settings, components=components
@@ -334,7 +347,9 @@ def estimate_current_pay(emp, *, on_date: date | None = None) -> dict:
 
     return {
         'effective_basic': str(built['basic']),
+        'full_basic': str(full_basic),
         'basic_source': basic_source,
+        'proration': proration_meta,
         'estimated_gross': str(built['gross']),
         'estimated_deductions': str(built['total_deductions']),
         'estimated_net': str(built['net']),

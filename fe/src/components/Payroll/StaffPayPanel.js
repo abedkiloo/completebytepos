@@ -3,6 +3,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 
 import { employeesAPI, payrollAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
+import { formatPayRate, prorationNote } from '../../utils/payRate';
 import {
   mergeInheritedPayLines,
   personalPackageOverridePayload,
@@ -257,12 +258,7 @@ export default function StaffPayPanel({
     }
   };
 
-  const formatRate = (rate) => {
-    if (rate == null || rate === '') return null;
-    const n = Number(rate);
-    if (Number.isNaN(n)) return String(rate);
-    return `${(n * 100).toFixed(2)}%`;
-  };
+  const formatRate = (rate) => formatPayRate(rate);
 
   const removeAssignment = async (id) => {
     setBusy(true);
@@ -430,6 +426,14 @@ export default function StaffPayPanel({
                       : payPreview.basic_source === 'employee.salary'
                         ? 'From record salary (no package basic)'
                         : null}
+                </div>
+              ) : null}
+              {prorationNote(payPreview?.proration) ? (
+                <div className="text-[11px] text-amber-700 mt-0.5">
+                  {prorationNote(payPreview.proration)}
+                  {payPreview.full_basic
+                    ? ` · full month ${formatCurrency(payPreview.full_basic)}`
+                    : ''}
                 </div>
               ) : null}
             </div>
@@ -718,7 +722,7 @@ export default function StaffPayPanel({
               />
             </div>
             <div>
-              <Label>Rate (e.g. 0.03 = 3%)</Label>
+              <Label>Rate (3 or 0.03 = 3%)</Label>
               <Input
                 type="number"
                 step="0.0001"
@@ -743,7 +747,7 @@ export default function StaffPayPanel({
               </Button>
               <p className="mt-2 text-xs text-muted-foreground">
                 Earnings increase pay; deductions reduce it. For sales commission, set
-                Rate (leave Amount blank). Rate is a fraction — 0.05 means 5%.
+                Rate (leave Amount blank). Type 5 or 0.05 for 5%.
               </p>
             </div>
           </form>

@@ -24,7 +24,8 @@ Prefix: `/api/payroll/` — settings, components, packages, assignments, runs, p
 - One run per tenant/year/month.
 - Status: `draft` → `calculated` → `pending_approval` → `locked` (or `cancelled`); locked is immutable.
 - Money is `Decimal` (never float). Pay day ∈ [1, 28].
-- Mid-join proration (feature `mid_join_proration` + `prorate_mid_join`): basic × days_worked / max(calendar_days, `min_month_days`), with `min_month_days` ∈ [28, 31] (at least 4 weeks). Join at midpoint ≈ half salary. Hired after `period_end` → no payslip.
+- Mid-join proration (feature `mid_join_proration` + `prorate_mid_join`): basic × days_worked / max(calendar_days, `min_month_days`), with `min_month_days` ∈ [28, 31] (at least 4 weeks). Join at midpoint ≈ half salary. Hired after `period_end` → no payslip. Staff-pay preview uses the same current-month proration as Calculate.
+- Percent rates accept a fraction (`0.15`) or a percent (`15`); both mean 15%. Values `> 1` are divided by 100 at calculate and save time.
 - Self-service needs employee linked to user email (`employee_for_user`).
 - Estimate pay does **not** include run-only adapters (full statutory/loan) — locked payslips do.
 

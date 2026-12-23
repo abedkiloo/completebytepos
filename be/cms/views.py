@@ -68,13 +68,34 @@ class PublicBlogPostViewSet(_PublicReadOnly):
 
 
 class PublicProductViewSet(_PublicReadOnly):
+    """
+    Read-only public catalogue for the marketing website.
+
+    Requires the website key. Returns active products only. Colour rows come
+    from ``available_colors`` and active variant colours.
+    """
+
     serializer_class = PublicProductSerializer
 
     def get_queryset(self):
+        """
+        Active products for the public website, with photos and colours.
+
+        Query params:
+            category: Digit id matching category or subcategory.
+            search: Name, description or category text, trimmed by the client.
+            has_image: Truthy values keep products that have an image.
+
+        Returns:
+            QuerySet of active products, pictured items first, then name.
+
+        Raises:
+            Does not raise. Invalid filters are ignored.
+        """
         qs = (
             Product.objects.filter(is_active=True)
             .select_related('category', 'subcategory')
-            .prefetch_related('photos')
+            .prefetch_related('photos', 'available_colors', 'variants__color')
             .annotate(
                 image_rank=Case(
                     When(Q(image__isnull=True) | Q(image=''), then=Value(1)),

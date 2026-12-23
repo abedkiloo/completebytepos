@@ -16,6 +16,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from payroll.adapters.bonus import money, resolve_user_for_employee
+from payroll.engine import normalize_rate
 
 COMMISSION_CODE = 'EARN_COMMISSION'
 DEFAULT_RATE = Decimal('0.0300')  # 3%
@@ -90,11 +91,16 @@ def net_field_sales_for_user(user_id: int, *, year: int, month: int) -> Decimal:
 
 
 def _as_rate(value) -> Decimal:
-    """Parse a percent fraction without forcing money (0.01) rounding."""
-    try:
-        return Decimal(str(value or 0)).quantize(Decimal('0.0001'))
-    except Exception:
-        return Decimal('0.0000')
+    """
+    Parse a commission rate as a fraction (``0.03`` or ``3`` → 3%).
+
+    Args:
+        value: Stored fraction or posted percent. None/invalid → 0.
+
+    Returns:
+        Non-negative Decimal quantized to 4 places. See ``normalize_rate``.
+    """
+    return normalize_rate(value)
 
 
 def resolve_commission_rate(employee) -> tuple[Decimal, str]:

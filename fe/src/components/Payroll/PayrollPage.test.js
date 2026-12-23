@@ -166,4 +166,52 @@ describe('PayrollPage', () => {
       );
     });
   });
+
+  test('corrected: calculated payslip shows basic gross deductions and net', async () => {
+    const userEvent = require('@testing-library/user-event').default;
+    payrollAPI.listRuns.mockResolvedValue({
+      data: {
+        results: [{
+          id: 12,
+          period: '2026-12',
+          status: 'calculated',
+          employee_count: 1,
+          gross_total: '46000.00',
+          deduction_total: '2000.00',
+          net_total: '44000.00',
+          can_calculate: true,
+          can_submit: true,
+          can_approve: false,
+          can_cancel: true,
+        }],
+      },
+    });
+    payrollAPI.runPayslips.mockResolvedValue({
+      data: [{
+        id: 21,
+        employee_name_snapshot: 'Ann Mount',
+        employee_id_snapshot: 'AMT-1',
+        basic_salary: '40000.00',
+        gross_pay: '46000.00',
+        total_deductions: '2000.00',
+        net_pay: '44000.00',
+        calculation_meta: { proration: { prorated: false } },
+        lines: [
+          { id: 1, code: 'BASIC', name: 'Basic salary', kind: 'earning', amount: '40000.00' },
+          { id: 2, code: 'ALLOWANCE_HOUSING', name: 'Housing allowance', kind: 'earning', amount: '6000.00' },
+          { id: 3, code: 'DED_ADVANCE', name: 'Salary advance', kind: 'deduction', amount: '2000.00' },
+        ],
+      }],
+    });
+    payrollAPI.runSummary.mockResolvedValue({ data: { by_department: [] } });
+    render(<PayrollPage />);
+    await userEvent.click(await screen.findByText('2026-12'));
+    expect(await screen.findByText('Ann Mount')).toBeInTheDocument();
+    expect(screen.getAllByText(/40,000\.00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/46,000\.00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/44,000\.00/).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByText('Ann Mount'));
+    expect(await screen.findByText('Housing allowance')).toBeInTheDocument();
+    expect(screen.getByText('Salary advance')).toBeInTheDocument();
+  });
 });

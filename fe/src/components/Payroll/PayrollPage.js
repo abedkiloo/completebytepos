@@ -15,6 +15,7 @@ import {
 
 import { payrollAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
+import { prorationNote } from '../../utils/payRate';
 import { toast } from '../../utils/toast';
 import { getStoredAuth, hasPermission } from '../../utils/roleAccess';
 import { isAdminOrSuperAdminFromStorage } from '../../utils/navAccess';
@@ -113,6 +114,15 @@ function currentPeriod() {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
+/**
+ * Payroll runs, packages, staff pay, and payslip review.
+ *
+ * Admins calculate a monthly run and inspect basic/gross/net plus line
+ * breakdowns. Mid-join slips show a prorated-days note. Self-service users
+ * see only their own locked slips.
+ *
+ * @returns {JSX.Element}
+ */
 export default function PayrollPage() {
   const { canAdmin, canOwn } = useMemo(() => payrollAccess(), []);
   const canEditSettings = isAdminOrSuperAdminFromStorage();
@@ -128,6 +138,7 @@ export default function PayrollPage() {
   const [mineError, setMineError] = useState('');
   const [selectedRun, setSelectedRun] = useState(null);
   const [payslips, setPayslips] = useState([]);
+  const [expandedPayslipId, setExpandedPayslipId] = useState(null);
   const [summary, setSummary] = useState(null);
   const period = useMemo(() => currentPeriod(), []);
   const [newYear, setNewYear] = useState(period.year);
@@ -226,6 +237,7 @@ export default function PayrollPage() {
         payrollAPI.runSummary(run.id),
       ]);
       setPayslips(unwrapList(slips.data));
+      setExpandedPayslipId(null);
       setSummary(sum.data);
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Failed to load run details');
@@ -574,8 +586,8 @@ export default function PayrollPage() {
       ) : null}
 
       {!loading && canAdmin && tab === 'runs' ? (
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
-          <section className="space-y-4">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[1fr_1.2fr]">
+          <section className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border/60 bg-background/60 p-4">
               <div>
                 <Label htmlFor="pay-year">Year</Label>
@@ -631,7 +643,7 @@ export default function PayrollPage() {
             </ul>
           </section>
 
-          <section className="space-y-4 rounded-lg border border-border/60 p-4 min-h-[320px]">
+          <section className="min-w-0 space-y-4 rounded-lg border border-border/60 p-4 min-h-[320px]">
             {!selectedRun ? (
               <p className="text-sm text-muted-foreground py-8 text-center">Select a run to manage payslips.</p>
             ) : (
@@ -724,19 +736,35 @@ export default function PayrollPage() {
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
                         <th className="py-2 pr-3">Employee</th>
+                        <th className="py-2 pr-3">Basic</th>
                         <th className="py-2 pr-3">Gross</th>
+                        <th className="py-2 pr-3">Deductions</th>
                         <th className="py-2 pr-3">Net</th>
                         <th className="py-2">Preview</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {payslips.map((p) => (
-                        <tr key={p.id} className="border-b border-border/40">
+                      {payslips.map((p) => {
+                        const note = prorationNote(p.calculation_meta?.proration);
+                        const open = expandedPayslipId === p.id;
+                        return (
+                        <React.Fragment key={p.id}>
+                        <tr
+                          className="border-b border-border/40 cursor-pointer hover:bg-muted/30"
+                          onClick={() =>
+                            setExpandedPayslipId((prev) => (prev === p.id ? null : p.id))
+                          }
+                        >
                           <td className="py-2 pr-3">
                             <div className="font-medium">{p.employee_name_snapshot}</div>
                             <div className="text-xs text-muted-foreground">{p.employee_id_snapshot}</div>
+                            {note ? (
+                              <div className="text-xs text-amber-700">{note}</div>
+                            ) : null}
                           </td>
+                          <td className="py-2 pr-3">{formatCurrency(p.basic_salary)}</td>
                           <td className="py-2 pr-3">{formatCurrency(p.gross_pay)}</td>
+                          <td className="py-2 pr-3">{formatCurrency(p.total_deductions)}</td>
                           <td className="py-2 pr-3">{formatCurrency(p.net_pay)}</td>
                           <td className="py-2">
                             <Button
@@ -744,7 +772,10 @@ export default function PayrollPage() {
                               size="sm"
                               variant="ghost"
                               disabled={busyId === `pdf-${p.id}`}
-                              onClick={() => previewPdf(p)}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                previewPdf(p);
+                              }}
                               title="Preview payslip"
                             >
                               {busyId === `pdf-${p.id}` ? (
@@ -755,10 +786,58 @@ export default function PayrollPage() {
                             </Button>
                           </td>
                         </tr>
-                      ))}
+                        {open ? (
+                          <tr className="border-b border-border/40 bg-muted/20">
+                            <td colSpan={6} className="px-3 py-3">
+                              <div className="sticky left-0 grid w-[min(28rem,calc(100vw-4.5rem))] gap-3 text-sm sm:grid-cols-2">
+                                <div>
+                                  <div className="text-xs font-medium uppercase text-muted-foreground mb-1">
+                                    Earnings
+                                  </div>
+                                  {(p.lines || [])
+                                    .filter((ln) => ln.kind === 'earning')
+                                    .map((ln) => (
+                                      <div key={ln.id || ln.code} className="flex justify-between gap-3">
+                                        <span>{ln.name}</span>
+                                        <span className="tabular-nums">{formatCurrency(ln.amount)}</span>
+                                      </div>
+                                    ))}
+                                  <div className="mt-1 flex justify-between gap-3 font-medium">
+                                    <span>Gross pay</span>
+                                    <span>{formatCurrency(p.gross_pay)}</span>
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-xs font-medium uppercase text-muted-foreground mb-1">
+                                    Deductions
+                                  </div>
+                                  {(p.lines || []).filter((ln) => ln.kind === 'deduction').length === 0 ? (
+                                    <div className="text-muted-foreground">None</div>
+                                  ) : (
+                                    (p.lines || [])
+                                      .filter((ln) => ln.kind === 'deduction')
+                                      .map((ln) => (
+                                        <div key={ln.id || ln.code} className="flex justify-between gap-3">
+                                          <span>{ln.name}</span>
+                                          <span className="tabular-nums">{formatCurrency(ln.amount)}</span>
+                                        </div>
+                                      ))
+                                  )}
+                                  <div className="mt-1 flex justify-between gap-3 font-medium">
+                                    <span>Net pay</span>
+                                    <span>{formatCurrency(p.net_pay)}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                        </React.Fragment>
+                        );
+                      })}
                       {payslips.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-6 text-center text-muted-foreground">
+                          <td colSpan={6} className="py-6 text-center text-muted-foreground">
                             {selectedRun.status === 'calculated' &&
                             Number(selectedRun.employee_count || 0) < 1 ? (
                               <>
@@ -914,7 +993,7 @@ export default function PayrollPage() {
                 </div>
               ) : (
                 <div>
-                  <Label htmlFor="comp_rate">Rate (e.g. 0.05 = 5%)</Label>
+                  <Label htmlFor="comp_rate">Rate (15 or 0.15 = 15%)</Label>
                   <Input
                     id="comp_rate"
                     type="number"

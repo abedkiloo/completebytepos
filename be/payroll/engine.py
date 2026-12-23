@@ -1,4 +1,9 @@
-"""Payroll calculation engine — pure Decimal math, no side effects on locked runs."""
+"""
+Payroll calculation engine — pure Decimal math, no side effects on locked runs.
+
+Public helpers: ``money``, ``normalize_rate``, ``resolve_component_amount``,
+``build_payslip_lines``. Percent rates greater than 1 are treated as percents.
+"""
 
 from __future__ import annotations
 
@@ -8,13 +13,54 @@ from typing import Any
 from payroll.models import PayComponent
 
 ZERO = Decimal('0.00')
+RATE_QUANT = Decimal('0.0001')
+ONE = Decimal('1')
 
 
 def money(value) -> Decimal:
+    """
+    Quantize a money value to 2 decimal places.
+
+    Args:
+        value: Amount as Decimal, int, float, numeric string, or None (→ 0).
+
+    Returns:
+        Decimal quantized to ``0.01``. Invalid input returns ``0.00``.
+        No hard upper bound beyond Decimal precision.
+    """
     try:
         return Decimal(str(value if value is not None else 0)).quantize(Decimal('0.01'))
     except Exception:
         return ZERO
+
+
+def normalize_rate(value) -> Decimal:
+    """
+    Convert a stored or posted pay rate to a fraction of 1.
+
+    Clerks often type ``15`` for 15% while the engine stores fractions
+    (``0.15``). Values greater than 1 are treated as percents and divided
+    by 100 so housing/commission cannot explode by 100×. Values in
+    ``[0, 1]`` stay fractions. Negative input becomes 0.
+
+    Args:
+        value: Rate as Decimal, int, float, numeric string, or None (→ 0).
+            Typical stored fraction is ``0.0000``–``1.0000``. Posted
+            percents are accepted up to ``100`` (→ ``1.0000``). Larger
+            percents (e.g. ``150``) become ``1.5000``.
+
+    Returns:
+        Non-negative Decimal quantized to ``0.0001``.
+    """
+    try:
+        rate = Decimal(str(value if value is not None else 0))
+    except Exception:
+        return Decimal('0.0000')
+    if rate < 0:
+        return Decimal('0.0000')
+    if rate > ONE:
+        rate = rate / Decimal('100')
+    return rate.quantize(RATE_QUANT)
 
 
 def resolve_component_amount(
@@ -29,7 +75,19 @@ def resolve_component_amount(
     Compute one component amount from type + overrides.
 
     Per-employee ``assignment_amount`` always wins when set (fixed cash add/subtract
-    for that person, even if the template component is percent-based).
+    for that person, even if the template component is percent-based). Percent
+    rates go through ``normalize_rate`` so ``15`` and ``0.15`` both mean 15%.
+
+    Args:
+        component: Pay component with calculation type and defaults.
+        basic: Monthly (or prorated) basic used for ``percent_basic``.
+        gross_so_far: Earnings total used for ``percent_gross``.
+        assignment_amount: Optional fixed override; ``None`` means unused.
+        assignment_rate: Optional percent/fraction override; ``None`` uses
+            the component default rate.
+
+    Returns:
+        Money amount quantized to 2 decimal places (≥ 0 for normal inputs).
     """
     if assignment_amount is not None:
         return money(assignment_amount)
@@ -37,10 +95,10 @@ def resolve_component_amount(
     if component.calculation_type == PayComponent.CALC_FIXED:
         return money(component.default_amount)
 
-    rate = (
+    rate = normalize_rate(
         assignment_rate
         if assignment_rate is not None
-        else Decimal(str(component.default_rate or 0))
+        else (component.default_rate or 0)
     )
     if component.calculation_type == PayComponent.CALC_PERCENT_BASIC:
         return money(basic * rate)

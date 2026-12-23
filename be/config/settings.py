@@ -362,6 +362,11 @@ _extra_cors_headers = env_csv_or_lines(
     'CORS_EXTRA_ALLOWED_HEADERS',
     ['x-branch-id', 'X-Branch-ID', 'x-website-key', 'X-Website-Key', 'ngrok-skip-browser-warning'],
 )
+# SPA / Flutter always send X-Client-Channel. Keep it allowed even when
+# .env overrides CORS_EXTRA_ALLOWED_HEADERS without that name.
+for _cors_header in ('x-client-channel', 'X-Client-Channel'):
+    if _cors_header not in _extra_cors_headers:
+        _extra_cors_headers.append(_cors_header)
 try:
     from corsheaders.defaults import default_headers
 
@@ -378,6 +383,8 @@ except ImportError:
         'x-requested-with',
         *_extra_cors_headers,
     ]
+# django-cors-headers reads CORS_ALLOW_HEADERS (not CORS_ALLOWED_HEADERS).
+CORS_ALLOW_HEADERS = list(CORS_ALLOWED_HEADERS)
 
 CORS_ALLOW_METHODS = env_csv_or_lines(
     'CORS_ALLOW_METHODS',

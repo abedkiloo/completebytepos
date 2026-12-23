@@ -1,12 +1,20 @@
 /**
- * Format currency (KES)
+ * Format a KES money amount for display.
+ *
+ * Accepts numbers or decimal strings from the API (e.g. ``"40000.00"``).
+ * Null, blank, or non-numeric values render as zero. No upper bound.
+ *
+ * @param {number|string|null|undefined} amount Money value.
+ * @returns {string} Localized currency string with 2 decimal places.
  */
 export const formatCurrency = (amount) => {
+  const n = typeof amount === 'string' ? parseFloat(amount) : Number(amount);
+  const safe = Number.isFinite(n) ? n : 0;
   return new Intl.NumberFormat('en-KE', {
     style: 'currency',
     currency: 'KES',
     minimumFractionDigits: 2,
-  }).format(amount || 0);
+  }).format(safe);
 };
 
 /**

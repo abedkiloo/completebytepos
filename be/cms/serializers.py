@@ -3,11 +3,14 @@ CMS and public website serializers.
 
 Public entry points:
     - ``PublicBlogPostListSerializer`` / ``PublicBlogPostDetailSerializer`` — read-only blog
+    - ``PublicProductSerializer`` — public catalogue including active colours
     - ``PublicEnquirySerializer`` — anonymous enquiry create
     - ``BlogPostAdminSerializer`` — staff blog CRUD
 """
 
 from __future__ import annotations
+
+import re
 
 from django.conf import settings
 from rest_framework import serializers
@@ -18,6 +21,10 @@ from products.models import Category, Product
 from .models import BlogPost, WebsiteEnquiry
 
 
+_PUBLIC_HEX = re.compile(r'^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$')
+_PUBLIC_COLOUR_CAP = 24
+
+
 def _image_url(serializer, field):
     if not field:
         return None
@@ -25,6 +32,83 @@ def _image_url(serializer, field):
         return absolute_media_url(serializer.context.get('request'), field.url)
     except ValueError:
         return None
+
+
+def public_colour_hex(value) -> str:
+    """
+    Return a public swatch hex, or an empty string when it is unusable.
+
+    Args:
+        value: Raw ``Color.hex_code`` or any string. ``None`` is treated as blank.
+
+    Returns:
+        ``#RGB`` or ``#RRGGBB`` when the value matches that pattern, otherwise
+        ``''``. Values longer than 7 characters are rejected.
+
+    Raises:
+        Does not raise. Invalid input becomes ``''``.
+    """
+    hex_code = str(value or '').strip()
+    if len(hex_code) > 7:
+        return ''
+    return hex_code if _PUBLIC_HEX.match(hex_code) else ''
+
+
+def public_product_colours(product) -> list[dict]:
+    """
+    Collect active colours for a public website product.
+
+    Reads ``available_colors`` first, then colours on active variants. Duplicate
+    colour ids are skipped. Inactive colours and inactive variants are omitted.
+
+    Args:
+        product: Product instance. Related colours should be prefetched.
+
+    Returns:
+        0–24 dicts with ``id``, ``name`` (1–50 chars) and ``hex_code`` (safe hex
+        or ``''``). Empty when the product has no public colours.
+
+    Raises:
+        Does not raise. Missing relations yield ``[]``.
+    """
+    seen = set()
+    rows = []
+
+    def add(color):
+        if color is None or not getattr(color, 'is_active', False):
+            return
+        color_id = getattr(color, 'id', None)
+        if color_id in seen:
+            return
+        name = str(getattr(color, 'name', '') or '').strip()[:50]
+        if not name:
+            return
+        seen.add(color_id)
+        rows.append({
+            'id': color_id,
+            'name': name,
+            'hex_code': public_colour_hex(getattr(color, 'hex_code', '')),
+        })
+
+    try:
+        available = list(product.available_colors.all())
+    except AttributeError:
+        available = []
+    for color in available:
+        add(color)
+        if len(rows) >= _PUBLIC_COLOUR_CAP:
+            return rows
+    try:
+        variants = list(product.variants.all())
+    except AttributeError:
+        variants = []
+    for variant in variants:
+        if not getattr(variant, 'is_active', False):
+            continue
+        add(getattr(variant, 'color', None))
+        if len(rows) >= _PUBLIC_COLOUR_CAP:
+            break
+    return rows
 
 
 class _BlogPostPublicBase(serializers.ModelSerializer):
@@ -181,19 +265,26 @@ class PublicCategorySerializer(serializers.ModelSerializer):
 
 
 class PublicProductSerializer(serializers.ModelSerializer):
-    """Safe, public subset of a product — never cost, stock counts or suppliers."""
+    """
+    Safe, public subset of a product — never cost, stock counts or suppliers.
+
+    ``available_colors_detail`` lists 0–24 active colours from the product and
+    its active variants. Each colour has ``id``, ``name`` and a safe ``hex_code``.
+    """
 
     category = serializers.SerializerMethodField()
     subcategory = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
     images = serializers.SerializerMethodField()
     in_stock = serializers.SerializerMethodField()
+    available_colors_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'sku', 'category', 'subcategory', 'description',
             'image_url', 'images', 'unit', 'has_variants', 'in_stock',
+            'available_colors_detail',
         ]
 
     def to_representation(self, instance):
@@ -235,6 +326,18 @@ class PublicProductSerializer(serializers.ModelSerializer):
         if not obj.track_stock:
             return True
         return obj.stock_quantity > 0
+
+    def get_available_colors_detail(self, obj):
+        """
+        Public colours for this product.
+
+        Args:
+            obj: Active product.
+
+        Returns:
+            list: 0–24 colour dicts. Cost, stock and inactive colours are omitted.
+        """
+        return public_product_colours(obj)
 
 
 class PublicEnquirySerializer(serializers.ModelSerializer):

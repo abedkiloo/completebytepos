@@ -19,6 +19,7 @@ Prefix: `/api/cms/` + `/api/public/website/`
 
 - Public blog only `published` with `published_at` ≤ now.
 - Public enquiry is create-only; admin manages posts/enquiries.
+- Public products include `available_colors_detail` (0–24 active colours from the product and active variants). Hex values must be `#RGB` or `#RRGGBB`. Cost, stock counts and inactive colours stay hidden.
 
 ## Audit
 

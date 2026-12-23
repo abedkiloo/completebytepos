@@ -1,5 +1,8 @@
+"""DRF serializers for payroll settings, packages, runs, and payslips."""
+
 from rest_framework import serializers
 
+from payroll.engine import normalize_rate
 from payroll.models import (
     EmployeePayAssignment,
     PayComponent,
@@ -104,6 +107,20 @@ class PayComponentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def validate_default_rate(self, value):
+        """
+        Store percent rates as fractions (``15`` → ``0.15``).
+
+        Args:
+            value: Posted rate; ``None`` stays None.
+
+        Returns:
+            Normalized Decimal fraction, or None.
+        """
+        if value in (None, ''):
+            return value
+        return normalize_rate(value)
+
     def validate_code(self, value):
         code = (value or '').strip().upper().replace(' ', '_')
         if not code:
@@ -146,6 +163,12 @@ class RolePayPackageLineSerializer(serializers.ModelSerializer):
             'sort_order',
         ]
         read_only_fields = ['id']
+
+    def validate_rate(self, value):
+        """Normalize package percent overrides (``15`` → ``0.15``)."""
+        if value in (None, ''):
+            return value
+        return normalize_rate(value)
 
 
 class RolePayPackageSerializer(serializers.ModelSerializer):
@@ -221,6 +244,12 @@ class EmployeePayAssignmentSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate_rate(self, value):
+        """Normalize personal percent overrides (``15`` → ``0.15``)."""
+        if value in (None, ''):
+            return value
+        return normalize_rate(value)
 
 
 class StatutoryRuleSerializer(serializers.ModelSerializer):
@@ -308,6 +337,7 @@ class PayslipListSerializer(serializers.ModelSerializer):
     year = serializers.IntegerField(source='run.year', read_only=True)
     month = serializers.IntegerField(source='run.month', read_only=True)
     filename = serializers.SerializerMethodField()
+    lines = PayslipLineSerializer(many=True, read_only=True)
 
     class Meta:
         model = Payslip
@@ -321,11 +351,14 @@ class PayslipListSerializer(serializers.ModelSerializer):
             'run_status',
             'employee_id_snapshot',
             'employee_name_snapshot',
+            'basic_salary',
             'gross_pay',
             'total_deductions',
             'net_pay',
             'currency',
             'bonus_snapshot',
+            'calculation_meta',
+            'lines',
             'filename',
         ]
 

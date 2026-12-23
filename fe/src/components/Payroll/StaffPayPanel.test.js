@@ -166,6 +166,34 @@ describe('StaffPayPanel', () => {
     expect(basicCard).toHaveTextContent(/From role package/i);
   });
 
+  it('corrected: mid-join preview shows prorated basic and full-month amount', async () => {
+    payrollAPI.packageStaffOverview.mockResolvedValue({
+      data: {
+        results: [
+          {
+            id: 7,
+            effective_basic: '10322.60',
+            full_basic: '40000.00',
+            basic_source: 'employee.salary',
+            estimated_gross: '10322.60',
+            estimated_net: '10322.60',
+            proration: { prorated: true, days_worked: 8, period_days: 31 },
+            role_name: 'Sales Personnel',
+            package_name: 'Sales package',
+            record_salary: '40000.00',
+          },
+        ],
+      },
+    });
+    await openEmployeePay();
+    const basicLabel = screen.getByText(/Current basic/i);
+    const basicCard = basicLabel.parentElement;
+    expect(basicCard).toHaveTextContent(/10,322\.60/);
+    expect(basicCard).toHaveTextContent(/Prorated 8\/31 days/);
+    expect(basicCard).toHaveTextContent(/full month/i);
+    expect(basicCard).toHaveTextContent(/40,000/);
+  });
+
   it('corrected: restore package amount deletes the personal override', async () => {
     payrollAPI.listAssignments.mockResolvedValue({
       data: {

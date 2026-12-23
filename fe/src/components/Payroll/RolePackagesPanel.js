@@ -3,6 +3,7 @@ import { Loader2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 
 import { payrollAPI, rolesAPI } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
+import { formatPayRate } from '../../utils/payRate';
 import { toast } from '../../utils/toast';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -27,6 +28,16 @@ function basicSourceLabel(source) {
 /**
  * General pay template per job role. Everyone on that role inherits it;
  * Staff pay edits one person without changing the template.
+ */
+/**
+ * Role pay templates: default basic plus earning/deduction lines.
+ *
+ * Percent rates display as percents whether stored as `0.15` or typed as `15`.
+ *
+ * @param {object} props
+ * @param {Array} [props.components] Active pay components for new lines.
+ * @param {Function} [props.onEditEmployee] Opens Staff pay for one employee id.
+ * @returns {JSX.Element}
  */
 export default function RolePackagesPanel({ components = [], onEditEmployee }) {
   const [roles, setRoles] = useState([]);
@@ -480,7 +491,7 @@ export default function RolePackagesPanel({ components = [], onEditEmployee }) {
                     </td>
                     <td className="py-2 pr-2 tabular-nums">
                       {line.rate != null && line.rate !== ''
-                        ? `${(Number(line.rate) * 100).toFixed(2)}%`
+                        ? formatPayRate(line.rate)
                         : '—'}
                     </td>
                     <td className="py-2 pr-2">
@@ -548,7 +559,7 @@ export default function RolePackagesPanel({ components = [], onEditEmployee }) {
               />
             </div>
             <div>
-              <Label>Rate (e.g. 0.03 = 3%)</Label>
+              <Label>Rate (3 or 0.03 = 3%)</Label>
               <Input
                 type="number"
                 step="0.0001"
