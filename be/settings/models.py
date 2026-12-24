@@ -24,6 +24,7 @@ class ModuleSettings(models.Model):
         ('invoicing', 'Invoicing'),
         ('inventory', 'Inventory Management'),
         ('stock', 'Stock Management'),
+        ('store', 'Store Warehouse'),
         ('expenses', 'Expenses'),
         ('income', 'Income'),
         ('bank_accounts', 'Bank Accounts'),
@@ -158,6 +159,14 @@ class ModuleFeature(models.Model):
             ('stock_transfers', 'Stock Transfers'),
             ('stock_reports', 'Stock Reports'),
             ('low_stock_alerts', 'Low Stock Alerts'),
+        ],
+        'store': [
+            ('store_stock', 'Store stock'),
+            ('store_receive', 'Receive into store'),
+            ('store_requests', 'Shop requests'),
+            ('store_dispatch', 'Send from store'),
+            ('store_returns', 'Return to store'),
+            ('store_reports', 'Store vs shop reports'),
         ],
         'settings': [
             ('user_management', 'User Management'),

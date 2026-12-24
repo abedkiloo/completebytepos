@@ -270,6 +270,26 @@ class StockMovementViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             return pending_response
 
         try:
+            from store.access import purchases_land_in_store, store_feature_enabled
+            from store.serializers import StoreMovementSerializer
+            from store.services import StoreService
+
+            if purchases_land_in_store():
+                if not store_feature_enabled('store_receive'):
+                    return self._feature_disabled_response('Receive into store')
+                movement = StoreService().receive(
+                    product_id=product_id,
+                    variant_id=variant_id,
+                    quantity=quantity,
+                    unit_cost=unit_cost,
+                    notes=notes,
+                    reference=reference,
+                    user=request.user,
+                    request=request,
+                )
+                data = StoreMovementSerializer(movement).data
+                data['destination'] = 'store'
+                return Response(data, status=status.HTTP_201_CREATED)
             movement = self.stock_service.purchase_stock(
                 product_id=product_id,
                 variant_id=variant_id,

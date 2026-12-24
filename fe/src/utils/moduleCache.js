@@ -68,7 +68,7 @@ export function isModuleEnabledInSettings(moduleSettings, moduleName, { loading 
   }
   if (!settings || Object.keys(settings).length === 0) return true;
   const mod = settings[moduleName];
-  if (mod == null) return true;
+  if (mod == null) return moduleName !== 'store';
   return Boolean(mod.is_enabled);
 }
 

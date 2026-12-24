@@ -175,20 +175,36 @@ def _apply_stock_movement(change: PendingChange) -> None:
             use_catalog_cost=use_catalog_cost,
         )
     elif change.action_type == ACTION_STOCK_PURCHASE:
-        service.purchase_stock(
-            product_id=product_id,
-            variant_id=variant_id,
-            quantity=int(quantity),
-            unit_cost=unit_cost,
-            notes=notes,
-            user=user,
-            branch=branch_obj,
-            reference=payload.get('reference', ''),
-            unit_sell_price=unit_sell_price,
-            use_catalog_cost=use_catalog_cost,
-            price_mode=payload.get('price_mode') or None,
-            unit_mrp=payload.get('unit_mrp'),
-        )
+        from store.access import purchases_land_in_store, store_feature_enabled
+        from store.services import StoreService
+
+        if purchases_land_in_store():
+            if not store_feature_enabled('store_receive'):
+                raise ValidationError('Receive into store is turned off.')
+            StoreService().receive(
+                product_id=product_id,
+                variant_id=variant_id,
+                quantity=int(quantity),
+                unit_cost=unit_cost,
+                notes=notes,
+                reference=payload.get('reference', ''),
+                user=user,
+            )
+        else:
+            service.purchase_stock(
+                product_id=product_id,
+                variant_id=variant_id,
+                quantity=int(quantity),
+                unit_cost=unit_cost,
+                notes=notes,
+                user=user,
+                branch=branch_obj,
+                reference=payload.get('reference', ''),
+                unit_sell_price=unit_sell_price,
+                use_catalog_cost=use_catalog_cost,
+                price_mode=payload.get('price_mode') or None,
+                unit_mrp=payload.get('unit_mrp'),
+            )
     elif change.action_type == ACTION_STOCK_TRANSFER:
         from settings.models import Branch as BranchModel
 

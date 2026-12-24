@@ -38,6 +38,7 @@ export const APP_ROUTE_PREFIXES = [
   '/sales/approvals',
   '/inventory',
   '/inventory/checkpoints',
+  '/store',
   '/barcodes',
   '/reports',
   '/audit-log',
@@ -382,7 +383,7 @@ export function canAccessRoute(persona, pathname, options = {}) {
 
   const moduleName = ROUTE_MODULE_MAP[pathKey];
   const mod = moduleSettings[moduleName];
-  if (mod == null) return true;
+  if (mod == null) return moduleName !== 'store';
   if (typeof mod === 'boolean') return mod;
   return Boolean(mod.is_enabled);
 }

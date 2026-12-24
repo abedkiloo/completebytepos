@@ -19,6 +19,7 @@ MODULES_WITH_APP_ROUTES = frozenset({
     'products',
     'categories',
     'inventory',
+    'store',
     'barcodes',
     'expenses',
     'income',

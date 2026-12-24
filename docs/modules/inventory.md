@@ -34,3 +34,4 @@ Every service mutate path logs `stock_*` with `stock_before` / `stock_after`.
 
 - Direct catalog stock edits outside services can desync layers/history.
 - Layer vs non-layer cost behavior depends on store feature flags.
+- Warehouse (Store) stock is a separate planned module. See [store.md](./store.md). Shop `stock_quantity` stays the POS balance.

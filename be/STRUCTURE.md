@@ -23,6 +23,7 @@ Stacks: **Django + DRF**, PostgreSQL in deploy, JWT auth, Docker entrypoint runs
 | `products/` | Catalog, variants, sizes/colors, stock helpers |
 | `sales/` | Sales, holdings, customers, wallet/debt, daily sales, invoices |
 | `inventory/` | Stock movements |
+| `store/` | Warehouse Store stock and in-transit transfers |
 | `approvals/` | Pending changes, maker-checker |
 | `agents/` | Field sites/orders; packing → field sale |
 | `accounting/` | Journals / reversals |

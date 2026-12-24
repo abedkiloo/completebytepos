@@ -34,6 +34,7 @@ describe('permissionRoutes registry', () => {
       'daily_notes', 'suppliers', 'employees', 'appraisals', 'payroll', 'customers', 'debt_management',
       'dispatch',
       'agents',
+      'store',
     ];
     for (const mod of backendUiModules) {
       expect(PERMISSION_MODULE_ROUTES[mod]).toBeTruthy();

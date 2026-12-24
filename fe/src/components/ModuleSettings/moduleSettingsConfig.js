@@ -24,6 +24,7 @@ export const MODULE_ICONS = {
   invoicing: FileText,
   inventory: Package,
   stock: BarChart3,
+  store: Package,
   expenses: TrendingDown,
   income: TrendingUp,
   bank_accounts: Building2,

@@ -11,6 +11,7 @@ standard: `.cursor/skills/docstrings/SKILL.md`.
 | `products` | Catalog, variants, sizes/colors | [products.md](./products.md) |
 | `sales` | POS sales, customers, debt, invoices | [sales.md](./sales.md) |
 | `inventory` | Stock movements, checkpoints, layers | [inventory.md](./inventory.md) |
+| `store` | Warehouse stock, in-transit sends, shop receive | [store.md](./store.md) |
 | `approvals` | Maker-checker pending changes | [approvals.md](./approvals.md) |
 | `payroll` | Pay components, packages, runs, payslips | [payroll.md](./payroll.md) |
 | `employees` | Staff records linked to users | [employees.md](./employees.md) |
@@ -43,5 +44,6 @@ standard: `.cursor/skills/docstrings/SKILL.md`.
 | 3 | expenses, income, bankaccounts, transfers, accounting | **Done** (briefs + models/services docstrings; views still thin) |
 | 4 | agents, dispatch, delivery, payments, messaging, cms | **Done** (briefs + models/services docstrings; thin ViewSet methods OK) |
 | 5 | reports, suppliers, daily_notes, idempotency, utils, services, config | **Done** (briefs + public helpers/audit/idempotency/base services) |
+| 6 | store | **Done** (warehouse module brief + API) |
 
 **Skill / rule:** `.cursor/skills/docstrings/SKILL.md`, `.cursor/rules/docstrings.mdc` — every new **or existing** public function/class/module (on edit or docs pass) must document Args, Returns, Raises, and limits/bounds.

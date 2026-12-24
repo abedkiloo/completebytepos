@@ -714,6 +714,27 @@ export const inventoryAPI = {
   blockedCheckpointProducts: () => api.get('/inventory/checkpoints/blocked-products/'),
 };
 
+export const storeAPI = {
+  stock: (params) => api.get('/store/stock/', { params }),
+  receive: (data) => api.post('/store/receive/', data),
+  adjust: (data) => api.post('/store/adjust/', data),
+  transfers: (params) => api.get('/store/transfers/', { params }),
+  transfer: (id) => api.get(`/store/${id}/`),
+  requestGoods: (data) => api.post('/store/request/', data),
+  send: (data) => api.post('/store/send/', data),
+  startReturn: (data) => api.post('/store/return/', data),
+  storeCount: (id, data) => api.post(`/store/${id}/store-count/`, data),
+  storeApprove: (id) => api.post(`/store/${id}/store-approve/`),
+  shopCount: (id, data) => api.post(`/store/${id}/shop-count/`, data),
+  shopConfirm: (id) => api.post(`/store/${id}/shop-confirm/`),
+  shopCountOut: (id, data) => api.post(`/store/${id}/shop-count-out/`, data),
+  shopConfirmOut: (id) => api.post(`/store/${id}/shop-confirm-out/`),
+  storeCountIn: (id, data) => api.post(`/store/${id}/store-count-in/`, data),
+  storeConfirmIn: (id) => api.post(`/store/${id}/store-confirm-in/`),
+  settle: (id, data) => api.post(`/store/${id}/settle/`, data || {}),
+  report: () => api.get('/store/report/'),
+};
+
 export const authAPI = {
   login: (credentials) => api.post('/accounts/auth/login/', credentials),
   logout: (refreshToken) => api.post('/accounts/auth/logout/', { refresh: refreshToken }),

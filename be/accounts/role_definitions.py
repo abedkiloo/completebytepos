@@ -69,6 +69,13 @@ PERMISSIONS_DATA = [
     ('inventory', 'delete', 'Delete inventory movements'),
     ('inventory', 'manage', 'Manage inventory settings'),
     ('inventory', 'approve', 'Approve stock adjustments and transfers'),
+    ('store', 'view', 'View store stock, in transit, and store reports'),
+    ('store', 'request', 'Request goods from the store'),
+    ('store', 'receive', 'Receive purchases and opening counts into the store'),
+    ('store', 'count', 'Count and approve goods at the store'),
+    ('store', 'confirm', 'Confirm arrived goods at the shop and count returns out'),
+    ('store', 'adjust', 'Adjust store quantity'),
+    ('store', 'manage', 'Settle store variance and store settings'),
     ('sales', 'view', 'View sales'),
     ('sales', 'create', 'Create sales'),
     ('sales', 'update', 'Update sales'),
@@ -352,7 +359,7 @@ def _manager_queryset():
     return (
         Permission.objects.filter(
             module__in=[
-                'products', 'categories', 'suppliers', 'inventory',
+                'products', 'categories', 'suppliers', 'inventory', 'store',
                 'sales', 'pos', 'barcodes', 'reports', 'expenses',
                 'income', 'customers', 'invoicing', 'bank_accounts',
                 'debt_management',
@@ -414,6 +421,9 @@ def _sales_queryset():
     ) | Permission.objects.filter(
         module='payroll',
         action='view_own',
+    ) | Permission.objects.filter(
+        module='store',
+        action__in=['view', 'request', 'confirm'],
     )
 
 
@@ -810,6 +820,7 @@ def sync_default_roles(created_by=None):
                 action__in=['refund', 'unvoid'],
             )
         )
+        manager.permissions.add(*Permission.objects.filter(module='store'))
 
     sales, sales_created = Role.objects.update_or_create(
         name=ROLE_SALES,
@@ -828,6 +839,12 @@ def sync_default_roles(created_by=None):
             *Permission.objects.filter(
                 module='customers',
                 action__in=['view', 'create', 'update'],
+            )
+        )
+        sales.permissions.add(
+            *Permission.objects.filter(
+                module='store',
+                action__in=['view', 'request', 'confirm'],
             )
         )
     # A sales person does not void a sale, even if that box was checked earlier.

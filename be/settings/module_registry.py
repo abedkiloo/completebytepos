@@ -314,6 +314,22 @@ MODULE_DEFINITIONS: list[dict[str, Any]] = [
             _f('low_stock_alerts', 'Low stock alerts', '', 5),
         ],
     },
+    {
+        'module_name': 'store',
+        'domain': 'inventory',
+        'display_name': 'Store',
+        'description': 'Warehouse stock held before goods reach the shop.',
+        'default_enabled': False,
+        'sort_order': 30,
+        'features': [
+            _f('store_stock', 'Store stock', '', 1),
+            _f('store_receive', 'Receive into store', '', 2),
+            _f('store_requests', 'Shop requests', '', 3),
+            _f('store_dispatch', 'Send from store', '', 4),
+            _f('store_returns', 'Return to store', '', 5),
+            _f('store_reports', 'Store vs shop reports', '', 6),
+        ],
+    },
     # --- Finance ---
     {
         'module_name': 'expenses',
@@ -586,6 +602,7 @@ PRESETS: dict[str, dict[str, Any]] = {
             'invoicing': True,
             'inventory': True,
             'stock': True,
+            'store': False,
             'settings': True,
             'appraisals': True,
         },
@@ -684,6 +701,35 @@ PRESETS: dict[str, dict[str, Any]] = {
         },
         'disable_unlisted': False,
     },
+    'store_only': {
+        'id': 'store_only',
+        'label': 'Store only',
+        'description': 'Warehouse receive, hold, count, and store reports. Shop selling stays off.',
+        'sort_order': 4,
+        'modules': {
+            'products': True,
+            'store': True,
+            'settings': True,
+            'sales': False,
+            'inventory': False,
+            'stock': False,
+        },
+        'features': {
+            'store': [
+                'store_stock',
+                'store_receive',
+                'store_reports',
+            ],
+            'products': ['bulk_operations', 'csv_import_export'],
+            'settings': [
+                'user_management',
+                'role_management',
+                'permission_management',
+                'module_settings',
+            ],
+        },
+        'disable_unlisted': True,
+    },
 }
 
 
@@ -752,6 +798,7 @@ PERMISSION_MODULE_DOMAIN: dict[str, str] = {
     'invoicing': 'commerce',
     'inventory': 'inventory',
     'stock': 'inventory',
+    'store': 'inventory',
     'expenses': 'finance',
     'income': 'finance',
     'bank_accounts': 'finance',

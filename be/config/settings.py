@@ -91,6 +91,7 @@ INSTALLED_APPS = [
     'products',
     'sales',
     'inventory',
+    'store',
     'accounts',
     'reports',
     'barcodes',

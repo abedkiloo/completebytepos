@@ -48,6 +48,7 @@ import {
   Phone,
   Newspaper,
   Inbox,
+  Warehouse,
 } from 'lucide-react';
 
 import { modulesAPI, storeSettingsAPI } from '../../services/api';
@@ -261,6 +262,21 @@ export const NAV_SECTIONS = [
         icon: ClipboardCheck,
         permission: ['inventory', 'manage'],
       },
+    ],
+  },
+  {
+    id: 'store',
+    label: 'Store',
+    module: 'store',
+    items: [
+      { to: '/store', label: 'Store stock', icon: Warehouse, feature: ['store', 'store_stock'], permission: ['store', 'view'], match: 'store-stock' },
+      { to: '/store?view=receive', label: 'Receive into store', icon: Package, feature: ['store', 'store_receive'], permission: ['store', 'receive'], match: 'view=receive' },
+      { to: '/store?view=requests', label: 'Requests', icon: Inbox, module: 'sales', feature: ['store', 'store_requests'], permission: ['store', 'view'], match: 'view=requests' },
+      { to: '/store?view=send', label: 'Send from store', icon: ArrowLeftRight, module: 'sales', feature: ['store', 'store_dispatch'], permission: ['store', 'count'], match: 'view=send' },
+      { to: '/store?view=transit', label: 'In transit', icon: ArrowLeftRight, module: 'sales', feature: ['store', 'store_dispatch'], permission: ['store', 'view'], match: 'view=transit' },
+      { to: '/store?view=shop-receive', label: 'Shop receive', icon: ClipboardCheck, module: 'sales', feature: ['store', 'store_dispatch'], permission: ['store', 'confirm'], match: 'view=shop-receive' },
+      { to: '/store?view=returns', label: 'Return to store', icon: Scale, module: 'sales', feature: ['store', 'store_returns'], permission: ['store', 'confirm'], match: 'view=returns' },
+      { to: '/store?view=reports', label: 'Store vs shop', icon: BarChart3, feature: ['store', 'store_reports'], permission: ['store', 'view'], match: 'view=reports' },
     ],
   },
   {
@@ -502,6 +518,9 @@ const Layout = ({ children }) => {
 
   const isActive = useCallback(
     (item) => {
+      if (item.match === 'store-stock') {
+        return location.pathname === '/store' && !location.search.includes('view=');
+      }
       if (item.match) {
         return location.pathname.startsWith(item.to.split('?')[0]) &&
           location.search.includes(item.match);

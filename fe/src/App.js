@@ -39,6 +39,7 @@ const DailySales = lazy(() => import('./components/Sales/DailySalesPage'));
 const CustomerDailyDetail = lazy(() => import('./components/Sales/CustomerDailyDetailPage'));
 const RecordPastSale = lazy(() => import('./components/Sales/RecordPastSale'));
 const Inventory = lazy(() => import('./components/Inventory/Inventory'));
+const StoreWarehouse = lazy(() => import('./components/Store/StoreWarehouse'));
 const StockCheckpoints = lazy(() => import('./components/Inventory/StockCheckpointsPage'));
 const Barcodes = lazy(() => import('./components/Barcodes/Barcodes'));
 const Reports = lazy(() => import('./components/Reports/Reports'));
@@ -210,6 +211,7 @@ function App() {
                 <Route path="/sales/record-past" element={<RecordPastSale />} />
                 <Route path="/inventory/checkpoints" element={<StockCheckpoints />} />
                 <Route path="/inventory" element={<Inventory />} />
+                <Route path="/store" element={<StoreWarehouse />} />
                 <Route path="/barcodes" element={<Barcodes />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/audit-log" element={<AuditLogPage />} />

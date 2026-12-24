@@ -14,6 +14,7 @@ import {
 } from '../../utils/makerChecker';
 import CommitConfirm from '../Shared/CommitConfirm';
 import { getPersonaFromStorage, PERSONA } from '../../utils/roleAccess';
+import { isModuleEnabledInSettings, readCachedModules } from '../../utils/moduleCache';
 
 const StockPurchaseModal = ({ product, onClose, onSave }) => {
   const defaultQuantity = (product?.reorder_quantity != null && product.reorder_quantity > 0)
@@ -331,7 +332,11 @@ const StockPurchaseModal = ({ product, onClose, onSave }) => {
     <div className="slide-in-overlay" onClick={onClose}>
       <div className="slide-in-panel" onClick={(e) => e.stopPropagation()}>
         <div className="slide-in-panel-header">
-          <h2>Record Stock Purchase</h2>
+          <h2>
+            {isModuleEnabledInSettings(readCachedModules(), 'store')
+              ? 'Record purchase into Store'
+              : 'Record Stock Purchase'}
+          </h2>
           <button onClick={onClose} className="slide-in-panel-close">×</button>
         </div>
 

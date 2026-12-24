@@ -18,6 +18,11 @@ describe('moduleCache', () => {
     expect(isModuleEnabledInSettings(modules, 'invoicing')).toBe(false);
   });
 
+  test('missing store module is fail-closed', () => {
+    const modules = normalizeModuleSettings({ customers: true });
+    expect(isModuleEnabledInSettings(modules, 'store')).toBe(false);
+  });
+
   test('isFeatureEnabled reads nested features', () => {
     const modules = normalizeModuleSettings({
       sales: {
