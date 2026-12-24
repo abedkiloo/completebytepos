@@ -12,6 +12,19 @@ describe('Store module security and packaging', () => {
     expect(isModuleEnabledInSettings(modules, 'sales')).toBe(true);
   });
 
+  test('store catalog stays behind the store module flag', () => {
+    const modules = normalizeModuleSettings({
+      sales: { is_enabled: true },
+      store: { is_enabled: false },
+    });
+    expect(isModuleEnabledInSettings(modules, 'store')).toBe(false);
+    expect(
+      canAccessRoute(PERSONA.SALES, '/store', {
+        moduleSettings: modules,
+      })
+    ).toBe(false);
+  });
+
   test('sales without store permission cannot rely on a missing store flag', () => {
     localStorage.setItem('permissions', JSON.stringify([{ module: 'pos', action: 'view', name: 'pos.view' }]));
     localStorage.setItem(

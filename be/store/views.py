@@ -44,6 +44,7 @@ STORE_PERMS = RequirePermPerAction('store', {
     'list': 'view',
     'retrieve': 'view',
     'stock': 'view',
+    'catalog': 'view',
     'transfers': 'view',
     'movements': 'view',
     'report': 'view',
@@ -105,6 +106,21 @@ class StoreViewSet(viewsets.ViewSet):
         )
         return Response(data)
 
+    @action(detail=False, methods=['get'])
+    def catalog(self, request):
+        """
+        Shop catalog lines Store can use.
+
+        Names, SKUs, and variants come from Products. Store does not keep
+        dummy or warehouse-only products.
+        """
+        data = self.service.list_catalog(
+            search=request.query_params.get('search', ''),
+            page=request.query_params.get('page', 1),
+            page_size=request.query_params.get('page_size', 200),
+        )
+        return Response(data)
+
     @action(detail=False, methods=['post'])
     def receive(self, request):
         """Receive a purchase or opening count into Store."""
@@ -143,7 +159,7 @@ class StoreViewSet(viewsets.ViewSet):
     def transfers(self, request):
         """List transfer documents. Optional ``status`` and ``kind`` filters."""
         qs = StoreTransfer.objects.all().prefetch_related(
-            'lines__product', 'lines__variant',
+            'lines__product', 'lines__variant__size', 'lines__variant__color',
         )
         status_filter = request.query_params.get('status')
         kind = request.query_params.get('kind')
@@ -157,7 +173,7 @@ class StoreViewSet(viewsets.ViewSet):
         """One transfer document."""
         try:
             transfer = StoreTransfer.objects.prefetch_related(
-                'lines__product', 'lines__variant',
+                'lines__product', 'lines__variant__size', 'lines__variant__color',
             ).get(pk=pk)
         except StoreTransfer.DoesNotExist:
             return Response({'error': 'Document not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -230,7 +246,7 @@ class StoreViewSet(viewsets.ViewSet):
         except (ValidationError, StoreTransfer.DoesNotExist) as exc:
             return _error(exc)
         transfer = StoreTransfer.objects.prefetch_related(
-            'lines__product', 'lines__variant',
+            'lines__product', 'lines__variant__size', 'lines__variant__color',
         ).get(pk=transfer.pk)
         return Response(StoreTransferSerializer(transfer).data)
 
@@ -298,7 +314,7 @@ class StoreViewSet(viewsets.ViewSet):
         except (ValidationError, StoreTransfer.DoesNotExist) as exc:
             return _error(exc)
         transfer = StoreTransfer.objects.prefetch_related(
-            'lines__product', 'lines__variant',
+            'lines__product', 'lines__variant__size', 'lines__variant__color',
         ).get(pk=transfer.pk)
         return Response(StoreTransferSerializer(transfer).data)
 

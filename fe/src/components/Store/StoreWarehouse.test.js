@@ -1,7 +1,7 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import StoreWarehouse from './StoreWarehouse';
-import { productsAPI, storeAPI } from '../../services/api';
+import { storeAPI } from '../../services/api';
 
 let mockSearch = '';
 
@@ -13,6 +13,7 @@ jest.mock('react-router-dom', () => ({
 jest.mock('../../services/api', () => ({
   storeAPI: {
     stock: jest.fn(),
+    catalog: jest.fn(),
     transfers: jest.fn(),
     report: jest.fn(),
     receive: jest.fn(),
@@ -21,7 +22,6 @@ jest.mock('../../services/api', () => ({
     send: jest.fn(),
     startReturn: jest.fn(),
   },
-  productsAPI: { list: jest.fn() },
 }));
 
 jest.mock('../../utils/toast', () => ({
@@ -72,12 +72,24 @@ describe('StoreWarehouse', () => {
           {
             product_id: 1,
             variant_id: null,
-            name: 'Warehouse Soap',
-            sku: 'SOAP-1',
+            name: 'Shop Shirt (Large / Blue)',
+            sku: 'SHOP-SHIRT-1',
             store_qty: 6,
             in_transit: 2,
             shop_qty: 4,
             low_store: false,
+          },
+        ],
+      },
+    });
+    storeAPI.catalog.mockResolvedValue({
+      data: {
+        results: [
+          {
+            product_id: 1,
+            variant_id: 9,
+            name: 'Shop Shirt (Large / Blue)',
+            sku: 'SHOP-SHIRT-1',
           },
         ],
       },
@@ -93,17 +105,14 @@ describe('StoreWarehouse', () => {
         slow_shop_stock: [],
       },
     });
-    productsAPI.list.mockResolvedValue({
-      data: { results: [{ id: 1, name: 'Warehouse Soap', has_variants: false }] },
-    });
   });
 
   test('shows store, in transit, and shop qty on the same line', async () => {
     render(<StoreWarehouse />);
     await waitFor(() => {
-      expect(screen.getAllByText('Warehouse Soap').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Shop Shirt (Large / Blue)').length).toBeGreaterThan(0);
     });
-    expect(screen.getByText('SOAP-1')).toBeInTheDocument();
+    expect(screen.getByText('SHOP-SHIRT-1')).toBeInTheDocument();
     expect(screen.getAllByText('6').length).toBeGreaterThan(0);
     expect(screen.getAllByText('4').length).toBeGreaterThan(0);
     expect(screen.getAllByText('2').length).toBeGreaterThan(0);
@@ -117,5 +126,18 @@ describe('StoreWarehouse', () => {
     });
     expect(screen.queryByText('Requests')).not.toBeInTheDocument();
     expect(screen.queryByText('Shop receive')).not.toBeInTheDocument();
+  });
+
+  test('receive picker lists shop variant names from the catalog', async () => {
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByText('Receive')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    await waitFor(() => {
+      expect(screen.getByText('Choose shop product')).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('Shop Shirt (Large / Blue)').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Warehouse Soap')).not.toBeInTheDocument();
   });
 });

@@ -4,14 +4,17 @@
  *
  * Uses the same PageShell, SummaryCard, and DataTable language as Manage Stock.
  * Shop POS still sells shop qty only. Store qty is a second balance.
+ * Product names and variants come from the shop catalog. Store does not keep
+ * dummy or warehouse-only products.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Package, Plus } from 'lucide-react';
-import { productsAPI, storeAPI } from '../../services/api';
+import { storeAPI } from '../../services/api';
 import { isModuleEnabledInSettings, readCachedModules } from '../../utils/moduleCache';
 import { isModuleFeatureEnabled } from '../../utils/moduleFeatures';
 import { hasPermission, getStoredAuth } from '../../utils/roleAccess';
+import { storeCatalogKey, storeCatalogLabel, storeCatalogPayload } from '../../utils/storeCatalog';
 import { toast } from '../../utils/toast';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -64,10 +67,10 @@ const StoreWarehouse = () => {
   const [search, setSearch] = useState('');
   const [transfers, setTransfers] = useState([]);
   const [report, setReport] = useState(null);
-  const [products, setProducts] = useState([]);
-  const [receiveForm, setReceiveForm] = useState({ product_id: '', quantity: 1, opening: false, notes: '' });
-  const [adjustForm, setAdjustForm] = useState({ product_id: '', quantity: 1, notes: '' });
-  const [lineForm, setLineForm] = useState({ product_id: '', quantity: 1, notes: '' });
+  const [catalog, setCatalog] = useState([]);
+  const [receiveForm, setReceiveForm] = useState({ catalog_key: '', quantity: 1, opening: false, notes: '' });
+  const [adjustForm, setAdjustForm] = useState({ catalog_key: '', quantity: 1, notes: '' });
+  const [lineForm, setLineForm] = useState({ catalog_key: '', quantity: 1, notes: '' });
   const [activeDoc, setActiveDoc] = useState(null);
   const [counts, setCounts] = useState({});
 
@@ -103,9 +106,9 @@ const StoreWarehouse = () => {
       setLoading(true);
       try {
         await Promise.all([loadStock(), loadTransfers(), loadReport()]);
-        const productRes = await productsAPI.list({ page_size: 200, is_active: true });
+        const catalogRes = await storeAPI.catalog({ page_size: 200 });
         if (!cancelled) {
-          setProducts(productRes.data.results || productRes.data || []);
+          setCatalog(catalogRes.data.results || catalogRes.data || []);
         }
       } catch (error) {
         if (!cancelled) toast.error(apiError(error));
@@ -136,13 +139,20 @@ const StoreWarehouse = () => {
 
   const refresh = async () => {
     await Promise.all([loadStock(), loadTransfers(), loadReport()]);
+    const catalogRes = await storeAPI.catalog({ page_size: 200 });
+    setCatalog(catalogRes.data.results || catalogRes.data || []);
   };
+
+  const catalogOptions = catalog.map((row) => ({
+    key: storeCatalogKey(row.product_id, row.variant_id),
+    label: storeCatalogLabel(row),
+  }));
 
   const submitReceive = async (event) => {
     event.preventDefault();
     try {
       await storeAPI.receive({
-        product_id: Number(receiveForm.product_id),
+        ...storeCatalogPayload(receiveForm.catalog_key),
         quantity: Number(receiveForm.quantity),
         opening: Boolean(receiveForm.opening),
         notes: receiveForm.notes,
@@ -158,7 +168,7 @@ const StoreWarehouse = () => {
     event.preventDefault();
     try {
       await storeAPI.adjust({
-        product_id: Number(adjustForm.product_id),
+        ...storeCatalogPayload(adjustForm.catalog_key),
         quantity: Number(adjustForm.quantity),
         notes: adjustForm.notes,
       });
@@ -172,7 +182,7 @@ const StoreWarehouse = () => {
   const submitLines = async (kind) => {
     const payload = {
       notes: lineForm.notes,
-      lines: [{ product_id: Number(lineForm.product_id), quantity: Number(lineForm.quantity) }],
+      lines: [{ ...storeCatalogPayload(lineForm.catalog_key), quantity: Number(lineForm.quantity) }],
     };
     try {
       if (kind === 'request') await storeAPI.requestGoods(payload);
@@ -234,7 +244,7 @@ const StoreWarehouse = () => {
     <PageShell>
       <PageHeader
         title="Store"
-        description="Warehouse stock before goods reach the shop. POS still sells shop stock only."
+        description="Warehouse stock before goods reach the shop. Products, names, and variants come from the shop catalog. POS still sells shop stock only."
       />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -272,13 +282,13 @@ const StoreWarehouse = () => {
               <FilterField label="Adjust product">
                 <select
                   className="border rounded px-2 py-1"
-                  value={adjustForm.product_id}
-                  onChange={(e) => setAdjustForm((prev) => ({ ...prev, product_id: e.target.value }))}
+                  value={adjustForm.catalog_key}
+                  onChange={(e) => setAdjustForm((prev) => ({ ...prev, catalog_key: e.target.value }))}
                   required
                 >
-                  <option value="">Choose product</option>
-                  {products.filter((p) => !p.has_variants).map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
+                  <option value="">Choose shop product</option>
+                  {catalogOptions.map((row) => (
+                    <option key={row.key} value={row.key}>{row.label}</option>
                   ))}
                 </select>
               </FilterField>
@@ -293,7 +303,7 @@ const StoreWarehouse = () => {
             </form>
           )}
           {stock.length === 0 ? (
-            <EmptyState icon={Package} title="No store stock yet" description="Receive a purchase or opening count into the warehouse." />
+            <EmptyState icon={Package} title="No shop products yet" description="Add products in Products first. Store uses those names and variants, then you receive goods into the warehouse." />
           ) : (
             <DataTable>
               <DataTableHeader>
@@ -326,13 +336,13 @@ const StoreWarehouse = () => {
             <FilterField label="Product">
               <select
                 className="border rounded px-2 py-1 w-full"
-                value={receiveForm.product_id}
-                onChange={(e) => setReceiveForm((prev) => ({ ...prev, product_id: e.target.value }))}
+                value={receiveForm.catalog_key}
+                onChange={(e) => setReceiveForm((prev) => ({ ...prev, catalog_key: e.target.value }))}
                 required
               >
-                <option value="">Choose product</option>
-                {products.filter((p) => !p.has_variants).map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
+                <option value="">Choose shop product</option>
+                {catalogOptions.map((row) => (
+                  <option key={row.key} value={row.key}>{row.label}</option>
                 ))}
               </select>
             </FilterField>
@@ -363,12 +373,12 @@ const StoreWarehouse = () => {
                 <FilterField label="Product">
                   <select
                     className="border rounded px-2 py-1"
-                    value={lineForm.product_id}
-                    onChange={(e) => setLineForm((prev) => ({ ...prev, product_id: e.target.value }))}
+                    value={lineForm.catalog_key}
+                    onChange={(e) => setLineForm((prev) => ({ ...prev, catalog_key: e.target.value }))}
                   >
-                    <option value="">Choose product</option>
-                    {products.filter((p) => !p.has_variants).map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
+                    <option value="">Choose shop product</option>
+                    {catalogOptions.map((row) => (
+                      <option key={row.key} value={row.key}>{row.label}</option>
                     ))}
                   </select>
                 </FilterField>

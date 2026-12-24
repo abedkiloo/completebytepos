@@ -80,7 +80,8 @@ class StoreSettleSerializer(serializers.Serializer):
 class StoreTransferLineSerializer(serializers.ModelSerializer):
     """Read model for a transfer line, including live store and shop qty."""
 
-    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_name = serializers.SerializerMethodField()
+    variant_label = serializers.SerializerMethodField()
     sku = serializers.SerializerMethodField()
     store_qty = serializers.SerializerMethodField()
     shop_qty = serializers.SerializerMethodField()
@@ -88,10 +89,22 @@ class StoreTransferLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = StoreTransferLine
         fields = [
-            'id', 'product', 'variant', 'product_name', 'sku',
+            'id', 'product', 'variant', 'product_name', 'variant_label', 'sku',
             'requested_qty', 'store_counted_qty', 'shop_counted_qty',
             'damaged_qty', 'notes', 'store_qty', 'shop_qty',
         ]
+
+    def get_product_name(self, obj):
+        """Shop catalog name, including size/colour when the line is a variant."""
+        from store.services import _catalog_name
+
+        return _catalog_name(obj.product, obj.variant if obj.variant_id else None)
+
+    def get_variant_label(self, obj):
+        """Size/colour label, or empty when the product has no sizes."""
+        from store.services import _variant_label
+
+        return _variant_label(obj.variant if obj.variant_id else None)
 
     def get_sku(self, obj):
         if obj.variant_id:

@@ -716,6 +716,7 @@ export const inventoryAPI = {
 
 export const storeAPI = {
   stock: (params) => api.get('/store/stock/', { params }),
+  catalog: (params) => api.get('/store/catalog/', { params }),
   receive: (data) => api.post('/store/receive/', data),
   adjust: (data) => api.post('/store/adjust/', data),
   transfers: (params) => api.get('/store/transfers/', { params }),

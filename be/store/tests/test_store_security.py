@@ -9,7 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import Role, UserProfile
 from accounts.role_definitions import ROLE_SALES, ensure_permissions, sync_default_roles
-from products.models import Category, Product
+from products.models import Category, Color, Product, ProductVariant, Size
 from store.tests.helpers import enable_store_module
 from utils.tests.api_test_base import ManagerAPITestCase
 
@@ -31,6 +31,27 @@ class StoreSecurityTests(ManagerAPITestCase):
             cost=Decimal('9.00'),
             stock_quantity=3,
             track_stock=True,
+            is_active=True,
+        )
+        size = Size.objects.create(name='Secure L', code='SL', is_active=True)
+        color = Color.objects.create(name='Secure Navy', is_active=True)
+        cls.variant_product = Product.objects.create(
+            name='Secure Shirt',
+            sku='STORE-SEC-SHIRT',
+            category=cat,
+            price=Decimal('40.00'),
+            cost=Decimal('20.00'),
+            stock_quantity=2,
+            track_stock=True,
+            has_variants=True,
+            is_active=True,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.variant_product,
+            size=size,
+            color=color,
+            sku='STORE-SEC-SHIRT-L',
+            stock_quantity=2,
             is_active=True,
         )
         cls.sales_user = User.objects.create_user(username='store_sales', password='sales123')
@@ -133,6 +154,38 @@ class StoreSecurityTests(ManagerAPITestCase):
             response.status_code,
             (status.HTTP_405_METHOD_NOT_ALLOWED, status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND),
         )
+
+    def test_unauthenticated_catalog_denied(self):
+        bare = APIClient()
+        response = bare.get('/api/store/catalog/')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_user_without_store_permission_cannot_read_catalog(self):
+        client = self._client_for(self.outsider)
+        response = client.get('/api/store/catalog/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_sales_can_read_shop_catalog_but_cannot_receive_variant(self):
+        client = self._client_for(self.sales_user)
+        catalog = client.get('/api/store/catalog/', {'search': 'Secure Shirt'})
+        self.assertEqual(catalog.status_code, status.HTTP_200_OK)
+        receive = client.post(
+            '/api/store/receive/',
+            {
+                'product_id': self.variant_product.id,
+                'variant_id': self.variant.id,
+                'quantity': 1,
+            },
+            format='json',
+        )
+        self.assertEqual(receive.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_catalog_error_does_not_leak_cost(self):
+        response = self.client.get('/api/store/catalog/', {'search': 'missing-sku-xyz'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = str(response.data).lower()
+        self.assertNotIn('cost', body)
+        self.assertNotIn('phone', body)
 
     def test_error_body_does_not_leak_cost_or_phone(self):
         response = self.client.post(

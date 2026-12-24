@@ -10,11 +10,11 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import Role, UserProfile
 from accounts.role_definitions import ROLE_SALES, ensure_permissions, sync_default_roles
-from products.models import Category, Product
+from products.models import Category, Color, Product, ProductVariant, Size
 from settings.models import ModuleSettings
 from store.access import purchases_land_in_store, store_module_enabled
 from store.models import StoreStock, StoreTransfer
-from store.services import StoreService
+from store.services import StoreService, _catalog_name, _variant_label
 from store.tests.helpers import disable_store_module, enable_store_module
 from utils.tests.api_test_base import ManagerAPITestCase
 from utils.tests.module_setting_helpers import enable_inventory_api_features
@@ -378,3 +378,216 @@ class StoreCorrectedFunctionalityTests(ManagerAPITestCase):
         self.assertEqual(StoreStock.objects.get(product=self.product, variant_key=0).quantity, 2)
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_quantity, 7)
+
+
+class StoreCatalogUnitTests(ManagerAPITestCase):
+    """Store lines come from the shop catalog, including variant names."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cat = Category.objects.create(name='Store Catalog Cat', is_active=True)
+        cls.size = Size.objects.create(name='Large', code='L', is_active=True)
+        cls.color = Color.objects.create(name='Blue', is_active=True)
+        cls.shirt = Product.objects.create(
+            name='Shop Shirt',
+            sku='SHOP-SHIRT-1',
+            category=cat,
+            price=Decimal('90.00'),
+            cost=Decimal('40.00'),
+            stock_quantity=6,
+            track_stock=True,
+            has_variants=True,
+            is_active=True,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.shirt,
+            size=cls.size,
+            color=cls.color,
+            sku='SHOP-SHIRT-1-L-BLU',
+            stock_quantity=6,
+            is_active=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        enable_store_module()
+        self.svc = StoreService()
+
+    def test_variant_label_uses_size_and_colour(self):
+        self.assertEqual(_variant_label(self.variant), 'Large / Blue')
+        self.assertEqual(_catalog_name(self.shirt, self.variant), 'Shop Shirt (Large / Blue)')
+        self.assertEqual(_variant_label(None), '')
+
+    def test_list_stock_uses_shop_variant_name(self):
+        rows = self.svc.list_stock(search='Shop Shirt')['results']
+        match = next(r for r in rows if r['variant_id'] == self.variant.id)
+        self.assertEqual(match['name'], 'Shop Shirt (Large / Blue)')
+        self.assertEqual(match['sku'], 'SHOP-SHIRT-1-L-BLU')
+        self.assertEqual(match['shop_qty'], 6)
+        self.assertEqual(match['store_qty'], 0)
+
+    def test_receive_variant_requires_variant_id(self):
+        with self.assertRaises(ValidationError):
+            self.svc.receive(product_id=self.shirt.id, quantity=2, user=self.manager_user)
+        self.svc.receive(
+            product_id=self.shirt.id,
+            variant_id=self.variant.id,
+            quantity=2,
+            user=self.manager_user,
+        )
+        row = StoreStock.objects.get(product=self.shirt, variant_key=self.variant.id)
+        self.assertEqual(row.quantity, 2)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock_quantity, 6)
+
+
+class StoreCatalogAPITests(ManagerAPITestCase):
+    """HTTP catalog lists shop products; Store does not invent dummy rows."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cat = Category.objects.create(name='Store Catalog API Cat', is_active=True)
+        cls.size = Size.objects.create(name='Medium', code='M', is_active=True)
+        cls.color = Color.objects.create(name='Green', is_active=True)
+        cls.product = Product.objects.create(
+            name='Catalog Trousers',
+            sku='SHOP-TROU-1',
+            category=cat,
+            price=Decimal('70.00'),
+            cost=Decimal('30.00'),
+            stock_quantity=3,
+            track_stock=True,
+            has_variants=True,
+            is_active=True,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.product,
+            size=cls.size,
+            color=cls.color,
+            sku='SHOP-TROU-1-M-GRN',
+            stock_quantity=3,
+            is_active=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        enable_store_module()
+
+    def test_catalog_returns_shop_variant_line(self):
+        response = self.client.get('/api/store/catalog/', {'search': 'Trousers'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        match = next(r for r in response.data['results'] if r['variant_id'] == self.variant.id)
+        self.assertEqual(match['name'], 'Catalog Trousers (Medium / Green)')
+        self.assertEqual(match['product_id'], self.product.id)
+
+    def test_receive_shop_variant_into_store(self):
+        created = self.client.post(
+            '/api/store/receive/',
+            {
+                'product_id': self.product.id,
+                'variant_id': self.variant.id,
+                'quantity': 4,
+            },
+            format='json',
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        listed = self.client.get('/api/store/stock/', {'search': 'Trousers'})
+        match = next(r for r in listed.data['results'] if r['variant_id'] == self.variant.id)
+        self.assertEqual(match['store_qty'], 4)
+        self.assertEqual(match['shop_qty'], 3)
+
+    def test_catalog_403_when_store_module_off(self):
+        disable_store_module()
+        response = self.client.get('/api/store/catalog/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class StoreCatalogStressTests(ManagerAPITestCase):
+    """Repeated catalog reads of shop variants stay correct."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cat = Category.objects.create(name='Store Catalog Stress Cat', is_active=True)
+        size = Size.objects.create(name='Small', code='S', is_active=True)
+        color = Color.objects.create(name='Black', is_active=True)
+        cls.product = Product.objects.create(
+            name='Stress Jacket',
+            sku='SHOP-JKT-1',
+            category=cat,
+            price=Decimal('120.00'),
+            cost=Decimal('60.00'),
+            stock_quantity=2,
+            track_stock=True,
+            has_variants=True,
+            is_active=True,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.product,
+            size=size,
+            color=color,
+            sku='SHOP-JKT-1-S-BLK',
+            stock_quantity=2,
+            is_active=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        enable_store_module()
+
+    def test_two_hundred_catalog_reads(self):
+        StoreService().receive(
+            product_id=self.product.id,
+            variant_id=self.variant.id,
+            quantity=1,
+            user=self.manager_user,
+        )
+        for _ in range(200):
+            listed = self.client.get('/api/store/catalog/', {'search': 'Jacket'})
+            self.assertEqual(listed.status_code, status.HTTP_200_OK)
+            match = next(r for r in listed.data['results'] if r['variant_id'] == self.variant.id)
+            self.assertEqual(match['name'], 'Stress Jacket (Small / Black)')
+            self.assertEqual(match['store_qty'], 1)
+
+
+class StoreCatalogCorrectedTests(ManagerAPITestCase):
+    """Shop variant products stay visible on Store with shop names."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cat = Category.objects.create(name='Store Catalog Fix Cat', is_active=True)
+        size = Size.objects.create(name='XL', code='XL', is_active=True)
+        color = Color.objects.create(name='White', is_active=True)
+        cls.product = Product.objects.create(
+            name='Fix Coat',
+            sku='SHOP-COAT-1',
+            category=cat,
+            price=Decimal('150.00'),
+            cost=Decimal('80.00'),
+            stock_quantity=5,
+            track_stock=True,
+            has_variants=True,
+            is_active=True,
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.product,
+            size=size,
+            color=color,
+            sku='SHOP-COAT-1-XL-WHT',
+            stock_quantity=5,
+            is_active=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        enable_store_module()
+
+    def test_store_stock_lists_shop_variant_instead_of_hiding_it(self):
+        listed = self.client.get('/api/store/stock/', {'search': 'Fix Coat'})
+        self.assertEqual(listed.status_code, status.HTTP_200_OK)
+        names = [row['name'] for row in listed.data['results']]
+        self.assertIn('Fix Coat (XL / White)', names)
+        self.assertNotIn('Warehouse Soap', names)

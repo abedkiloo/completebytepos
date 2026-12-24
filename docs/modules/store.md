@@ -30,7 +30,8 @@ Existing shop, POS, field load, and Manage Stock stay unchanged while Store is o
 
 ## Public entry points
 
-- `StoreService.receive` / `adjust` / `list_stock` / `report`
+- `StoreService.receive` / `adjust` / `list_stock` / `list_catalog` / `report`
+- Store catalog is the shop catalog: names, SKUs, and variants. No dummy Store products.
 - Transfer flow: `create_request` / `create_send` / `create_return`, then count, approve, confirm, settle
 - HTTP: `/api/store/`
 - When Store is on, `/api/inventory/purchase/` also lands in Store and leaves shop `stock_quantity` unchanged
@@ -67,4 +68,4 @@ Store mutations write `AuditLog` rows with `module='store'`.
 
 - Bins, pallets, multi-warehouse routing, and customer dispatch from a standalone Store are out of scope.
 - Mobile Store screens are not added yet. Record delivery still posts to `/inventory/purchase/`, which lands in Store when the module is on.
-- Receive/adjust pickers currently list products without sizes; variant lines appear on Store stock.
+- Store has no separate product list. Names, SKUs, and size/colour variants come from the shop catalog (`GET /api/store/catalog/`). Add products in Products first.

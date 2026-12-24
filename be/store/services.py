@@ -86,6 +86,48 @@ def _shop_qty(product, variant) -> int:
     return int(product.stock_quantity or 0)
 
 
+def _variant_label(variant) -> str:
+    """
+    Shop size/colour label for one variant.
+
+    Args:
+        variant: ``ProductVariant`` or ``None``.
+
+    Returns:
+        ``Size / Colour`` when those names exist, otherwise the variant SKU.
+        Empty string when ``variant`` is ``None``.
+    """
+    if variant is None:
+        return ''
+    parts = []
+    size = getattr(variant, 'size', None)
+    color = getattr(variant, 'color', None)
+    if size is not None and getattr(size, 'name', None):
+        parts.append(size.name)
+    if color is not None and getattr(color, 'name', None):
+        parts.append(color.name)
+    if parts:
+        return ' / '.join(parts)
+    return variant.sku or ''
+
+
+def _catalog_name(product, variant) -> str:
+    """
+    Display name from the shop catalog.
+
+    Args:
+        product: Shop ``Product``.
+        variant: Optional ``ProductVariant``.
+
+    Returns:
+        Product name, or ``Name (Size / Colour)`` when a variant is set.
+    """
+    if variant is None:
+        return product.name
+    label = _variant_label(variant)
+    return f'{product.name} ({label})' if label else product.name
+
+
 def _in_transit_qty(product_id: int, variant_id: Optional[int]) -> int:
     """Units that left one side and are not yet confirmed on the other."""
     outbound = StoreTransferLine.objects.filter(
@@ -262,7 +304,8 @@ class StoreService:
         List tracked products with Store qty, in transit, and shop qty.
 
         Args:
-            search: Optional name/SKU filter. Empty lists all tracked products.
+            search: Optional name/SKU/size/colour filter. Empty lists all
+                tracked shop products. Store never invents dummy products.
             page: 1-based page. Values below 1 become 1.
             page_size: Rows per page, 1–200. Default 50.
 
@@ -272,17 +315,7 @@ class StoreService:
         """
         page = max(1, int(page or 1))
         page_size = min(PAGE_SIZE_MAX, max(1, int(page_size or PAGE_SIZE_DEFAULT)))
-        products = Product.objects.filter(is_active=True, track_stock=True).order_by('name')
-        term = (search or '').strip()
-        if term:
-            products = products.filter(Q(name__icontains=term) | Q(sku__icontains=term))
-        rows: list[dict[str, Any]] = []
-        for product in products.prefetch_related('variants'):
-            if product.has_variants:
-                for variant in product.variants.all():
-                    rows.append(self._stock_payload(product, variant))
-            else:
-                rows.append(self._stock_payload(product, None))
+        rows = self._catalog_rows(search=search)
         count = len(rows)
         start = (page - 1) * page_size
         return {
@@ -292,8 +325,63 @@ class StoreService:
             'results': rows[start:start + page_size],
         }
 
+    def list_catalog(self, *, search: str = '', page: int = 1, page_size: int = PAGE_SIZE_DEFAULT) -> dict:
+        """
+        List shop catalog lines that Store can receive, request, or send.
+
+        Store does not keep a separate product list. Names, SKUs, and
+        size/colour variants come from the shop ``Product`` / ``ProductVariant``
+        rows. Dummy or Store-only products are never created here.
+
+        Args:
+            search: Optional name/SKU/size/colour filter. Empty lists all
+                active tracked shop products. Max practical length is the
+                query string; blank after strip lists everything.
+            page: 1-based page. Values below 1 become 1.
+            page_size: Rows per page, 1–200. Default 50.
+
+        Returns:
+            Dict with ``count``, ``page``, ``page_size``, and ``results``.
+            Each result is a shop catalog line with store and shop qty.
+        """
+        return self.list_stock(search=search, page=page, page_size=page_size)
+
+    def _catalog_rows(self, *, search: str = '') -> list[dict[str, Any]]:
+        """
+        Build Store lines from the live shop catalog.
+
+        Args:
+            search: Optional filter on product name/SKU or variant SKU,
+                size, or colour. Blank lists every active tracked product.
+
+        Returns:
+            One row per simple product, or per active variant. Inactive
+            variants are omitted. Products with sizes and no active
+            variants contribute no rows.
+        """
+        products = Product.objects.filter(is_active=True, track_stock=True).order_by('name')
+        term = (search or '').strip()
+        if term:
+            products = products.filter(
+                Q(name__icontains=term)
+                | Q(sku__icontains=term)
+                | Q(variants__sku__icontains=term)
+                | Q(variants__size__name__icontains=term)
+                | Q(variants__color__name__icontains=term)
+            ).distinct()
+        rows: list[dict[str, Any]] = []
+        for product in products.prefetch_related('variants__size', 'variants__color'):
+            if product.has_variants:
+                for variant in product.variants.all():
+                    if not variant.is_active:
+                        continue
+                    rows.append(self._stock_payload(product, variant))
+            else:
+                rows.append(self._stock_payload(product, None))
+        return rows
+
     def _stock_payload(self, product, variant) -> dict:
-        """One catalog line with store, transit, and shop quantities."""
+        """One shop catalog line with store, transit, and shop quantities."""
         key = int(variant.id) if variant is not None else 0
         row = StoreStock.objects.filter(product=product, variant_key=key).first()
         store_qty = int(row.quantity) if row else 0
@@ -305,13 +393,14 @@ class StoreService:
             else product.low_stock_threshold
         )
         sku = variant.sku if variant is not None else product.sku
-        name = product.name
-        if variant is not None:
-            name = f'{product.name} ({variant.sku})'
         return {
             'product_id': product.id,
             'variant_id': variant.id if variant is not None else None,
-            'name': name,
+            'name': _catalog_name(product, variant),
+            'product_name': product.name,
+            'variant_label': _variant_label(variant),
+            'size_name': variant.size.name if variant is not None and variant.size_id else '',
+            'color_name': variant.color.name if variant is not None and variant.color_id else '',
             'sku': sku,
             'store_qty': store_qty,
             'in_transit': transit,
