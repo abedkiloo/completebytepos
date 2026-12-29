@@ -62,8 +62,8 @@ def resolve_intake_unit_cost(
         product: Product being received.
         variant: Optional variant receiving stock.
         unit_cost: Explicit batch cost. When provided must be ``> 0``.
-        use_catalog_cost: If True, reuse positive catalog cost and ignore
-            a missing ``unit_cost``.
+        use_catalog_cost: If True, reuse a waiting queued cost or the live
+            catalog cost and ignore a missing ``unit_cost``.
 
     Returns:
         Positive ``Decimal`` unit cost for the intake layer/movement.
@@ -75,7 +75,9 @@ def resolve_intake_unit_cost(
     Bounds:
         Resolved cost must be ``> 0``. There is no configured upper limit.
     """
-    catalog = catalog_unit_cost(product, variant)
+    from inventory.price_hold import queued_or_live_cost
+
+    catalog = queued_or_live_cost(product, variant)
     if use_catalog_cost:
         if catalog <= 0:
             raise ValidationError(
@@ -294,7 +296,9 @@ class StockMovementService(BaseService):
 
         sets_cost = user is None or user_is_super_admin(user)
         if quantity > 0:
-            catalog = catalog_unit_cost(product, variant)
+            from inventory.price_hold import queued_or_live_cost
+
+            catalog = queued_or_live_cost(product, variant)
             # Non–Super Admins cannot override a positive posted cost, but when
             # catalog cost is zero they must still enter a batch cost to intake.
             if user is not None and not sets_cost and catalog > 0:
@@ -341,10 +345,9 @@ class StockMovementService(BaseService):
 
         if layers_enabled():
             if quantity > 0:
-                if variant is not None and variant.price is not None:
-                    sell = variant.price
-                else:
-                    sell = product.price
+                from inventory.price_hold import queued_or_live_price
+
+                sell = queued_or_live_price(product, variant)
                 create_layer_for_purchase(
                     movement=movement,
                     unit_sell_price=Decimal(str(sell or 0)),
@@ -490,8 +493,10 @@ class StockMovementService(BaseService):
         if mode and mode not in ('new', 'old'):
             raise ValidationError('Choose new price or old price.')
         if mode in ('new', 'old'):
-            # Cost is decided later by a Super Admin. This delivery uses the cost already on the product.
-            unit_cost = catalog_unit_cost(product, variant)
+            # Cost is decided later by a Super Admin. New pieces pick a waiting cost when one is queued.
+            from inventory.price_hold import queued_or_live_cost
+
+            unit_cost = queued_or_live_cost(product, variant)
         else:
             unit_cost = resolve_intake_unit_cost(
                 product=product,
@@ -547,10 +552,9 @@ class StockMovementService(BaseService):
 
         if layers_enabled():
             if unit_sell_price is None or unit_sell_price == '':
-                if variant is not None and variant.price is not None:
-                    unit_sell_price = variant.price
-                else:
-                    unit_sell_price = product.price
+                from inventory.price_hold import queued_or_live_price
+
+                unit_sell_price = queued_or_live_price(product, variant)
             create_layer_for_purchase(
                 movement=movement,
                 unit_sell_price=Decimal(str(unit_sell_price or 0)),

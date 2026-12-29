@@ -171,6 +171,22 @@ class Product(models.Model):
         validators=[MinValueValidator(0)],
         help_text='Cost price'
     )
+    queued_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text='Selling price waiting until current shop stock finishes.',
+    )
+    queued_cost = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text='Cost waiting until current shop stock finishes.',
+    )
     stock_quantity = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     low_stock_threshold = models.IntegerField(default=10, validators=[MinValueValidator(0)])
     reorder_quantity = models.IntegerField(default=50, validators=[MinValueValidator(0)], help_text='Quantity to order when restocking')
@@ -365,6 +381,22 @@ class ProductVariant(models.Model):
         blank=True,
         validators=[MinValueValidator(0)],
         help_text='Variant-specific cost (overrides product cost if set)'
+    )
+    queued_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text='Selling price waiting until this size and colour finishes.',
+    )
+    queued_cost = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text='Cost waiting until this size and colour finishes.',
     )
     stock_quantity = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     low_stock_threshold = models.IntegerField(

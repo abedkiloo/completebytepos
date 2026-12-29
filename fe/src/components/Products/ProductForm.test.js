@@ -56,6 +56,12 @@ jest.mock('../../hooks/useStoreSettings', () => ({
   })),
 }));
 
+jest.mock('../../hooks/useModuleSettings', () => ({
+  useModuleSettings: jest.fn(() => ({
+    settings: { hold_old_price_until_stock_finishes: true },
+  })),
+}));
+
 jest.mock('../../hooks/useDebouncedValue', () => ({
   useDebouncedValue: (value) => value,
 }));
@@ -209,7 +215,7 @@ describe('ProductForm integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
     fireEvent.click(await screen.findByTestId('commit-confirm-ok'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(duplicateMessage));
-    expect(screen.getByText(duplicateMessage)).toBeInTheDocument();
+    expect(screen.getAllByText(duplicateMessage).length).toBeGreaterThan(0);
   });
 
   const fillNameAndEnableVariants = async () => {
@@ -516,5 +522,33 @@ describe('ProductForm integration', () => {
       is_active: 'true',
       page_size: 200,
     });
+  });
+
+  test('shows the hold note and loads the waiting selling price', async () => {
+    useProductVariantsEnabled.mockReturnValue(false);
+    render(
+      <ProductForm
+        product={{
+          id: 11,
+          name: 'Cooking Oil 1L',
+          category: 1,
+          price: '100.00',
+          selling_price: '100.00',
+          cost: '40.00',
+          queued_price: '180.00',
+          queued_cost: '90.00',
+          stock_quantity: 10,
+          has_variants: false,
+        }}
+        categories={categories}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />
+    );
+    expect(
+      await screen.findByText(/Pieces already in stock keep the current selling price and cost/i)
+    ).toBeInTheDocument();
+    expect(document.querySelector('input[name="selling_price"]').value).toBe('180.00');
+    expect(screen.getByText(/Shop still sells at/i)).toBeInTheDocument();
   });
 });

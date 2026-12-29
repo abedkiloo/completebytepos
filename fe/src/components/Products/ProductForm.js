@@ -21,6 +21,7 @@ import { moneyMessage, required } from '../../utils/formValidation';
 import { formBannerMessage } from '../../utils/formFeedback';
 import FormBanner from '../form/FormBanner';
 import { useStoreSettings } from '../../hooks/useStoreSettings';
+import { useModuleSettings } from '../../hooks/useModuleSettings';
 import { getPersonaFromStorage, PERSONA } from '../../utils/roleAccess';
 import { useProductUnits } from '../../hooks/useProductUnits';
 import ChangeReasonField from '../Approvals/ChangeReasonField';
@@ -65,6 +66,20 @@ const defaultFieldAccess = (catalogOnly, financialFieldsLocked) => ({
   catalogOnly,
 });
 
+/**
+ * Create or edit a catalog product, including selling price and cost.
+ *
+ * Price and cost are 0–99999999.99. When the inventory hold setting is on
+ * and shop stock remains, a save queues the new amounts until that stock
+ * finishes. Quantity on this form is not changed for an existing product.
+ *
+ * @param {object} props
+ * @param {object|null} props.product - Existing product, or null when creating.
+ * @param {Array} [props.categories] - Category options.
+ * @param {Function} props.onClose - Close the form.
+ * @param {Function} props.onSave - Called after a successful save.
+ * @returns {JSX.Element}
+ */
 const ProductForm = ({
   product,
   categories = [],
@@ -79,6 +94,9 @@ const ProductForm = ({
 }) => {
   const variantsEnabled = useProductVariantsEnabled();
   const { settings: storeSettings } = useStoreSettings();
+  const inventorySettingsState = useModuleSettings('inventory') || {};
+  const inventorySettings = inventorySettingsState.settings || {};
+  const holdOldPrice = inventorySettings.hold_old_price_until_stock_finishes !== false;
   const { options: unitOptions } = useProductUnits();
   const makerCheckerOn = isMakerCheckerEnabled(storeSettings);
   const fieldAccess =
@@ -330,8 +348,8 @@ const ProductForm = ({
         available_sizes: sizeIds,
         available_colors: colorIds,
         mrp: product.mrp ?? product.price ?? '',
-        selling_price: product.selling_price ?? product.price ?? '',
-        cost: product.cost ?? '',
+        selling_price: product.queued_price ?? product.selling_price ?? product.price ?? '',
+        cost: product.queued_cost ?? product.cost ?? '',
         stock_quantity: product.stock_quantity || 0,
         low_stock_threshold: product.low_stock_threshold || 10,
         reorder_quantity: product.reorder_quantity || 50,
@@ -1089,6 +1107,14 @@ const ProductForm = ({
               />
               {errors.selling_price && <span className="error">{errors.selling_price}</span>}
               <small className="text-muted">Used at POS, on invoices, and in all reports</small>
+              {product && holdOldPrice && Number(product.stock_quantity || 0) > 0 ? (
+                <small className="mt-1 block text-muted">
+                  Pieces already in stock keep the current selling price and cost until they finish.
+                  {product.queued_price != null
+                    ? ` Shop still sells at ${formatCurrency(product.selling_price ?? product.price ?? 0)} until then.`
+                    : ''}
+                </small>
+              ) : null}
             </div>
           </div>
           )}
@@ -1117,6 +1143,11 @@ const ProductForm = ({
                   {formatCurrency(product?.cost ?? 0)})
                 </small>
               )}
+              {product && product.queued_cost != null && holdOldPrice ? (
+                <small className="mt-1 block text-muted">
+                  Current stock still uses cost {formatCurrency(product.cost ?? 0)} until it finishes.
+                </small>
+              ) : null}
             </div>
           </div>
           )}

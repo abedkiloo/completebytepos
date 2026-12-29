@@ -25,6 +25,7 @@ Authoritative stock ledger for products/variants: movements, optional FIFO cost 
 - Do not re-save a movement to “fix” qty — create a new movement.
 - Transfers are paired OUT/IN; undo reverses both.
 - Open checkpoint + `block_sales` blocks POS for pending lines.
+- ModuleSetting `hold_old_price_until_stock_finishes` (default on): a catalog selling-price or cost edit does not rewrite pieces already on hand. Those pieces keep the old amounts until shop quantity is 0. Quantity 0 applies immediately. When the setting is off, the new amounts apply to every remaining piece at once. Completed sales stay unchanged. New quantity (purchase, positive adjust, Store send into shop) picks the waiting price and cost.
 
 ## Audit
 

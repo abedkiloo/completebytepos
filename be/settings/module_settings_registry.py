@@ -302,6 +302,18 @@ MODULE_SETTING_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
             10,
         ),
         _setting(
+            'hold_old_price_until_stock_finishes',
+            'Keep old price and cost until current stock finishes',
+            'When on, a selling price or cost change does not rewrite pieces already on hand. '
+            'Those pieces keep the old selling price and cost until they finish. '
+            'If quantity is 0, the new price and cost apply immediately. '
+            'When off, the new selling price and cost apply to every remaining piece at once. '
+            'Completed sales stay unchanged.',
+            True,
+            21,
+            impact='high',
+        ),
+        _setting(
             'block_sales_during_checkpoint',
             'Block sales during stock take (default)',
             'Default when opening a stock checkpoint: stop selling included products until stock at hand is counted. '

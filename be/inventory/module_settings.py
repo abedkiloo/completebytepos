@@ -60,6 +60,18 @@ def inventory_enable_stock_layers() -> bool:
     return _enabled('enable_stock_layers', True)
 
 
+def inventory_hold_old_price_until_stock_finishes() -> bool:
+    """
+    Keep old selling price and cost on pieces already on hand.
+
+    Returns:
+        True when a price or cost edit waits until current stock finishes.
+        False when the new selling price and cost apply to every remaining
+        piece immediately. Default True.
+    """
+    return _enabled('hold_old_price_until_stock_finishes', True)
+
+
 def apply_stock_movement_representation_flags(data: dict) -> dict:
     """Strip cost fields from movement payloads when hidden."""
     if not inventory_show_movement_cost():

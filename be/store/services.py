@@ -185,7 +185,17 @@ class StoreService:
         if after < 0:
             raise ValidationError('Store stock cannot go below 0.')
         row.quantity = after
-        row.save(update_fields=['quantity', 'updated_at'])
+        update_fields = ['quantity', 'updated_at']
+        if after == 0 and row.queued_cost is not None:
+            row.unit_cost = row.queued_cost
+            row.queued_cost = None
+            update_fields.extend(['unit_cost', 'queued_cost'])
+        elif before == 0 and unit_cost not in (None, ''):
+            row.unit_cost = unit_cost
+            update_fields.append('unit_cost')
+        row.save(update_fields=update_fields)
+        if unit_cost in (None, '') and row.unit_cost:
+            unit_cost = row.unit_cost
         movement = StoreMovement.objects.create(
             product=product,
             variant=variant,
@@ -244,7 +254,13 @@ class StoreService:
         product, variant = _resolve_product_variant(product_id, variant_id)
         cost = unit_cost
         if cost in (None, ''):
-            cost = catalog_unit_cost(product, variant)
+            from inventory.price_hold import store_cost_for_receive
+
+            cost = store_cost_for_receive(
+                product=product,
+                variant=variant,
+                incoming_cost=catalog_unit_cost(product, variant),
+            )
         else:
             cost = Decimal(str(cost))
         return self._apply_store_delta(
@@ -594,13 +610,17 @@ class StoreService:
         for line in transfer.lines.all():
             good = line.good_shop_qty()
             if good > 0:
+                from inventory.price_hold import queued_or_live_cost
+
+                intake_cost = queued_or_live_cost(line.product, line.variant)
                 self.shop_stock.adjust_stock(
                     product_id=line.product_id,
                     variant_id=line.variant_id,
                     quantity=good,
                     notes=f'Store receive {transfer.number}',
                     user=user,
-                    use_catalog_cost=True,
+                    unit_cost=intake_cost if intake_cost > 0 else None,
+                    use_catalog_cost=intake_cost <= 0,
                     request=request,
                 )
             if line.has_variance():

@@ -120,6 +120,7 @@ class CostVisibilityTests(APITestCase):
         response = self.client.get(f'/api/products/{self.product.id}/')
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertNotIn('cost', response.data)
+        self.assertNotIn('queued_cost', response.data)
         self.assertNotIn('profit_amount', response.data)
         self.assertNotIn('supplier_contact', response.data)
         self.assertNotIn('77.77', str(response.data))

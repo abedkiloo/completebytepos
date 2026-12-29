@@ -44,6 +44,7 @@ Existing shop, POS, field load, and Manage Stock stay unchanged while Store is o
 - Shop `stock_quantity` changes only on shop confirm (inbound) or shop confirm-out (return).
 - Company total = store + in transit + shop.
 - POS, field loads, and shop checkpoints keep using shop qty only.
+- Store cost follows `inventory.hold_old_price_until_stock_finishes`. Remaining warehouse pieces keep `StoreStock.unit_cost` until Store quantity is 0. A waiting cost sits on `queued_cost`. New Store receives and shop intake of new quantity pick the waiting cost.
 
 ## Packaging
 

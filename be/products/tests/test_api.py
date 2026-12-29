@@ -224,7 +224,8 @@ class ProductAPITestCase(TransactionTestCase):
         # Verify update
         self.test_product.refresh_from_db()
         self.assertEqual(self.test_product.name, 'Updated Product')
-        self.assertEqual(self.test_product.price, Decimal('120.00'))
+        self.assertEqual(self.test_product.price, Decimal('100.00'))
+        self.assertEqual(self.test_product.queued_price, Decimal('120.00'))
         self.assertEqual(self.test_product.stock_quantity, 100)
     
     def test_delete_product(self):
@@ -1029,7 +1030,8 @@ class ProductAPITestCase(TransactionTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
         variant.refresh_from_db()
-        self.assertEqual(variant.price, Decimal('120.00'))
+        self.assertEqual(variant.price, Decimal('100.00'))
+        self.assertEqual(variant.queued_price, Decimal('120.00'))
         self.assertEqual(variant.stock_quantity, 10)
     
     def test_delete_product_variant(self):

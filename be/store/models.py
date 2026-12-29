@@ -33,6 +33,21 @@ class StoreStock(models.Model):
         related_name='store_stock_rows',
     )
     quantity = models.IntegerField(default=0, validators=[MinValueValidator(0)])
+    unit_cost = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+        help_text='Cost of the warehouse pieces currently on hand.',
+    )
+    queued_cost = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text='Cost waiting until current Store quantity finishes.',
+    )
     variant_key = models.IntegerField(
         default=0,
         help_text='Variant PK, or 0 when the product has no sizes. Used for uniqueness.',

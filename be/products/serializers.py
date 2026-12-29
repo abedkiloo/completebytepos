@@ -199,6 +199,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             'id', 'product', 'size', 'size_name', 'size_code',
             'color', 'color_name', 'color_hex',
             'sku', 'barcode', 'mrp', 'price', 'selling_price', 'cost',
+            'queued_price', 'queued_cost',
             'effective_price', 'effective_mrp', 'effective_cost',
             'stock_quantity', 'low_stock_threshold',
             'is_low_stock', 'is_active',
@@ -209,7 +210,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         # ``save()`` auto-generates a UUID-based SKU only when none is
         # supplied. Making ``sku`` read-only would silently drop the user's
         # value AND disable the duplicate-SKU validator below.
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at', 'queued_price', 'queued_cost']
         extra_kwargs = {
             'sku': {'required': False, 'allow_blank': True},
             'price': {
@@ -330,7 +331,33 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         return variant
 
     def update(self, instance, validated_data):
+        """
+        Save a size and colour, holding price and cost when stock remains.
+
+        Args:
+            instance: Existing ``ProductVariant``.
+            validated_data: Writable fields. ``price`` and ``cost`` are
+                0–99999999.99 when present.
+
+        Returns:
+            The saved variant. Live price/cost stay put when the hold
+            setting is on and this size still has stock.
+        """
+        price_changed = 'price' in validated_data
+        cost_changed = 'cost' in validated_data
+        new_price = validated_data.pop('price', None) if price_changed else None
+        new_cost = validated_data.pop('cost', None) if cost_changed else None
         variant = super().update(instance, validated_data)
+        if price_changed or cost_changed:
+            from inventory.price_hold import apply_catalog_price_cost_change
+
+            apply_catalog_price_cost_change(
+                product_id=variant.product_id,
+                variant_id=variant.id,
+                selling_price=new_price if price_changed else None,
+                cost=new_cost if cost_changed else None,
+            )
+            variant.refresh_from_db()
         try:
             from products.stock_utils import sync_product_stock_from_variants, sync_product_cost_from_variants
             prod = variant.product
@@ -526,7 +553,8 @@ class ProductSerializer(serializers.ModelSerializer):
             'subcategory', 'subcategory_name', 'subcategory_detail',
             'has_variants', 'available_sizes', 'available_sizes_detail',
             'available_colors', 'available_colors_detail', 'variant_combinations', 'variants',
-            'mrp', 'price', 'selling_price', 'cost', 'stock_quantity', 'low_stock_threshold', 'reorder_quantity',
+            'mrp', 'price', 'selling_price', 'cost', 'queued_price', 'queued_cost',
+            'stock_quantity', 'low_stock_threshold', 'reorder_quantity',
             'unit', 'image', 'image_url', 'photos', 'featured_slot', 'description', 
             'supplier', 'supplier_name', 'supplier_name_display', 'supplier_detail', 'supplier_contact',
             'tax_rate', 'is_taxable', 'track_stock', 'is_low_stock', 'needs_reorder', 'cost_missing',
@@ -538,7 +566,7 @@ class ProductSerializer(serializers.ModelSerializer):
         # for the same rationale. Marking it read-only silently discarded
         # client-supplied SKUs and disabled the ``validate_sku`` duplicate
         # check on the same serializer.
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at', 'queued_price', 'queued_cost']
         extra_kwargs = {
             'sku': {'required': False, 'allow_blank': True},
             'price': {
@@ -1202,7 +1230,19 @@ class ProductSerializer(serializers.ModelSerializer):
         return product
     
     def update(self, instance, validated_data):
-        """Update product instance, handling ManyToMany fields separately"""
+        """
+        Update a product, holding selling price and cost when stock remains.
+
+        Args:
+            instance: Existing ``Product``.
+            validated_data: Writable fields. ``price`` and ``cost`` are
+                0–99999999.99 when present. Nested variants are saved
+                through ``ProductVariantSerializer``.
+
+        Returns:
+            The saved product. Live price and cost stay put when the hold
+            setting is on and shop quantity is greater than 0.
+        """
         validated_data.pop('variant_combinations', None)
         validated_data.pop('stock_quantity', None)
         # Extract nested variants payload if provided
@@ -1267,6 +1307,10 @@ class ProductSerializer(serializers.ModelSerializer):
             else:
                 instance.supplier = None
         
+        price_changed = 'price' in validated_data
+        cost_changed = 'cost' in validated_data
+        new_price = validated_data.pop('price', None) if price_changed else None
+        new_cost = validated_data.pop('cost', None) if cost_changed else None
         # Update regular fields
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -1338,6 +1382,29 @@ class ProductSerializer(serializers.ModelSerializer):
             from products.stock_utils import sync_product_stock_from_variants
 
             sync_product_stock_from_variants(instance)
+
+        if price_changed or cost_changed:
+            if instance.has_variants:
+                # Sellable amounts live on each size and colour. Keep the
+                # parent catalog fields writable without rewriting variants.
+                parent_fields = []
+                if price_changed and new_price is not None:
+                    instance.price = new_price
+                    parent_fields.append('price')
+                if cost_changed and new_cost is not None:
+                    instance.cost = new_cost
+                    parent_fields.append('cost')
+                if parent_fields:
+                    instance.save(update_fields=parent_fields)
+            else:
+                from inventory.price_hold import apply_catalog_price_cost_change
+
+                apply_catalog_price_cost_change(
+                    product_id=instance.id,
+                    selling_price=new_price if price_changed else None,
+                    cost=new_cost if cost_changed else None,
+                )
+                instance.refresh_from_db()
 
         self._save_photos(instance)
         return instance

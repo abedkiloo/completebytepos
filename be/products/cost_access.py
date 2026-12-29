@@ -4,6 +4,7 @@ from __future__ import annotations
 
 COST_RESPONSE_KEYS = frozenset({
     'cost',
+    'queued_cost',
     'effective_cost',
     'unit_cost',
     'total_cost',

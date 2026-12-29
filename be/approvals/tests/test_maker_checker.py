@@ -146,7 +146,8 @@ class MakerCheckerProductTests(ManagerAPITestCase):
         resp = checker.post(f'/api/approvals/pending-changes/{pending.id}/approve/', {}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         self.product.refresh_from_db()
-        self.assertEqual(self.product.price, Decimal('150'))
+        self.assertEqual(self.product.price, Decimal('100'))
+        self.assertEqual(self.product.queued_price, Decimal('150'))
         pending.refresh_from_db()
         self.assertEqual(pending.status, PendingChange.STATUS_APPROVED)
         self.assertTrue(
@@ -336,7 +337,8 @@ class MakerCheckerProductTests(ManagerAPITestCase):
         )
         self.assertEqual(ok.status_code, status.HTTP_200_OK)
         self.product.refresh_from_db()
-        self.assertEqual(self.product.price, Decimal('500'))
+        self.assertEqual(self.product.price, Decimal('100'))
+        self.assertEqual(self.product.queued_price, Decimal('500'))
 
 
 class MakerCheckerNegativeStockTests(ManagerAPITestCase):
@@ -761,7 +763,8 @@ class MakerCheckerDisabledTests(ManagerAPITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.product.refresh_from_db()
-        self.assertEqual(self.product.price, Decimal('75'))
+        self.assertEqual(self.product.price, Decimal('50'))
+        self.assertEqual(self.product.queued_price, Decimal('75'))
 
 
 class MakerCheckerAuditTests(ManagerAPITestCase):

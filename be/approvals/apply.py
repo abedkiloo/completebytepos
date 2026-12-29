@@ -94,16 +94,42 @@ def _apply_variant_delete(change: PendingChange) -> None:
 
 
 def _apply_variant(change: PendingChange) -> None:
+    """
+    Write an approved size-and-colour change onto the live variant.
+
+    Price and cost go through the hold rule: remaining stock keeps the old
+    amounts when ``hold_old_price_until_stock_finishes`` is on.
+
+    Args:
+        change: Approved pending change for ``products.ProductVariant``.
+            Money fields are 0–99999999.99.
+
+    Returns:
+        None. Writes the variant and may queue price or cost.
+    """
     from products.models import ProductVariant
 
     variant = ProductVariant.objects.get(pk=change.entity_id)
     proposed = dict(change.proposed_values)
     if 'selling_price' in proposed and 'price' not in proposed:
         proposed['price'] = proposed.pop('selling_price')
+    price_changed = 'price' in proposed
+    cost_changed = 'cost' in proposed
+    new_price = proposed.pop('price', None) if price_changed else None
+    new_cost = proposed.pop('cost', None) if cost_changed else None
     for key, value in proposed.items():
         if hasattr(variant, key):
             setattr(variant, key, value)
     variant.save()
+    if price_changed or cost_changed:
+        from inventory.price_hold import apply_catalog_price_cost_change
+
+        apply_catalog_price_cost_change(
+            product_id=variant.product_id,
+            variant_id=variant.id,
+            selling_price=new_price if price_changed else None,
+            cost=new_cost if cost_changed else None,
+        )
     if 'stock_quantity' in proposed:
         product = variant.product
         if product and product.has_variants and product.track_stock:
@@ -126,16 +152,51 @@ def _apply_category(change: PendingChange) -> None:
 
 
 def _apply_product(change: PendingChange) -> None:
+    """
+    Write an approved product change onto the live catalog row.
+
+    Price and cost go through the hold rule when the product has no variants.
+
+    Args:
+        change: Approved pending change for ``products.Product``.
+            Money fields are 0–99999999.99.
+
+    Returns:
+        None. Writes the product and may queue price or cost.
+    """
     from products.models import Product
 
     product = Product.objects.get(pk=change.entity_id)
     proposed = dict(change.proposed_values)
     if 'selling_price' in proposed and 'price' not in proposed:
         proposed['price'] = proposed.pop('selling_price')
+    price_changed = 'price' in proposed
+    cost_changed = 'cost' in proposed
+    new_price = proposed.pop('price', None) if price_changed else None
+    new_cost = proposed.pop('cost', None) if cost_changed else None
     for key, value in proposed.items():
         if hasattr(product, key):
             setattr(product, key, value)
     product.save()
+    if price_changed or cost_changed:
+        if product.has_variants:
+            parent_fields = []
+            if price_changed and new_price is not None:
+                product.price = new_price
+                parent_fields.append('price')
+            if cost_changed and new_cost is not None:
+                product.cost = new_cost
+                parent_fields.append('cost')
+            if parent_fields:
+                product.save(update_fields=parent_fields)
+        else:
+            from inventory.price_hold import apply_catalog_price_cost_change
+
+            apply_catalog_price_cost_change(
+                product_id=product.id,
+                selling_price=new_price if price_changed else None,
+                cost=new_cost if cost_changed else None,
+            )
 
 
 def _apply_stock_movement(change: PendingChange) -> None:

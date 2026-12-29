@@ -188,6 +188,13 @@ class StockMovement(models.Model):
                     )
                 ProductVariant.objects.filter(pk=self.variant_id).update(**update_kwargs)
                 self._persist_snapshot(before, before + delta)
+                if before + delta == 0:
+                    from inventory.price_hold import apply_queued_prices_if_empty
+
+                    apply_queued_prices_if_empty(
+                        product_id=self.product_id,
+                        variant_id=self.variant_id,
+                    )
                 product = locked.product
                 if product.has_variants and product.track_stock:
                     from products.stock_utils import sync_product_stock_from_variants
@@ -216,6 +223,10 @@ class StockMovement(models.Model):
                     )
                 Product.objects.filter(pk=self.product_id).update(**update_kwargs)
                 self._persist_snapshot(before, before + delta)
+                if before + delta == 0:
+                    from inventory.price_hold import apply_queued_prices_if_empty
+
+                    apply_queued_prices_if_empty(product_id=self.product_id)
 
     def _persist_snapshot(self, before: int, after: int) -> None:
         """Store running-balance snapshots without re-entering ``save()``."""

@@ -266,6 +266,9 @@ def sync_catalog_from_oldest_layer(*, product_id: int, variant_id: Optional[int]
     """Set catalog cost/price from the oldest open layer (or leave as-is if none)."""
     layer = oldest_open_layer(product_id=product_id, variant_id=variant_id)
     if layer is None:
+        from inventory.price_hold import apply_queued_prices_if_empty
+
+        apply_queued_prices_if_empty(product_id=product_id, variant_id=variant_id)
         return
     if layer.sale_price_pending:
         priced = open_layers_qs(

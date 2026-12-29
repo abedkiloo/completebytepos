@@ -622,7 +622,8 @@ class ApplyModuleTests(TestCase):
         )
         apply_pending_change(change)
         self.variant.refresh_from_db()
-        self.assertEqual(self.variant.price, Decimal('25'))
+        self.assertEqual(self.variant.price, Decimal('20'))
+        self.assertEqual(self.variant.queued_price, Decimal('25'))
 
         cat = Category.objects.create(name='To Delete', is_active=True)
         delete_change = PendingChange.objects.create(
@@ -1852,7 +1853,8 @@ class ApplyBackfillAndServiceSaleTests(TestCase):
         )
         apply_pending_change(price_change)
         self.product.refresh_from_db()
-        self.assertEqual(self.product.price, Decimal('30.00'))
+        self.assertEqual(self.product.price, Decimal('25'))
+        self.assertEqual(self.product.queued_price, Decimal('30.00'))
 
 
 class DetailsAndCacheFinalTests(TestCase):

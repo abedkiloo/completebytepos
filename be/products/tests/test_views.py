@@ -261,7 +261,9 @@ class ProductViewSetTestCase(APITestCase):
         # Verify update
         self.test_product.refresh_from_db()
         self.assertEqual(self.test_product.name, 'Updated Product')
-        self.assertEqual(self.test_product.price, Decimal('120.00'))
+        self.assertEqual(self.test_product.price, Decimal('100.00'))
+        self.assertEqual(self.test_product.queued_price, Decimal('120.00'))
+        self.assertEqual(self.test_product.queued_cost, Decimal('60.00'))
         self.assertEqual(self.test_product.stock_quantity, 100)
     
     def test_partial_update_product(self):
@@ -281,7 +283,8 @@ class ProductViewSetTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
         self.test_product.refresh_from_db()
-        self.assertEqual(self.test_product.price, Decimal('110.00'))
+        self.assertEqual(self.test_product.price, Decimal('100.00'))
+        self.assertEqual(self.test_product.queued_price, Decimal('110.00'))
         # Other fields should remain unchanged
         self.assertEqual(self.test_product.name, 'Test Product')
 
@@ -1259,7 +1262,8 @@ class ProductVariantViewSetTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
 
         variant.refresh_from_db()
-        self.assertEqual(variant.price, Decimal('125.00'))
+        self.assertEqual(variant.price, Decimal('100.00'))
+        self.assertEqual(variant.queued_price, Decimal('125.00'))
         self.assertEqual(variant.stock_quantity, 10)
         self.assertEqual(variant.product_id, self.product.id)
 
