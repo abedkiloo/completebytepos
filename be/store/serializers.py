@@ -2,7 +2,30 @@
 
 from rest_framework import serializers
 
-from store.models import StoreMovement, StoreTransfer, StoreTransferLine
+from store.models import StoreMovement, StoreStock, StoreTransfer, StoreTransferLine
+
+
+def store_qty_lookup(lines) -> dict:
+    """
+    Load Store on-hand qty for transfer lines in one query.
+
+    Args:
+        lines: Iterable of ``StoreTransferLine``. Empty returns ``{}``.
+
+    Returns:
+        Map of ``(product_id, variant_key)`` to quantity. ``variant_key`` is
+        ``0`` when the line has no variant. Lines whose product has no
+        Store row are omitted; callers treat a missing key as 0.
+    """
+    product_ids = {int(line.product_id) for line in lines if getattr(line, 'product_id', None)}
+    if not product_ids:
+        return {}
+    return {
+        (int(row.product_id), int(row.variant_key)): int(row.quantity)
+        for row in StoreStock.objects.filter(product_id__in=product_ids).only(
+            'product_id', 'variant_key', 'quantity',
+        )
+    }
 
 
 class StoreReceiveSerializer(serializers.Serializer):
@@ -112,16 +135,44 @@ class StoreTransferLineSerializer(serializers.ModelSerializer):
         return obj.product.sku
 
     def get_store_qty(self, obj):
-        from store.models import StoreStock
+        """
+        Current Store quantity for this line.
 
-        key = int(obj.variant_id or 0)
-        row = StoreStock.objects.filter(product=obj.product, variant_key=key).first()
+        Uses ``store_qty_map`` from serializer context when the parent list
+        loaded it. Falls back to one row lookup so a single document still
+        works without that map.
+
+        Returns:
+            Non-negative integer. ``0`` when Store has no row yet.
+        """
+        key = (int(obj.product_id), int(obj.variant_id or 0))
+        cache = self.context.get('store_qty_map')
+        if cache is not None:
+            return int(cache.get(key, 0))
+        row = StoreStock.objects.filter(
+            product_id=obj.product_id,
+            variant_key=key[1],
+        ).only('quantity').first()
         return int(row.quantity) if row else 0
 
     def get_shop_qty(self, obj):
         if obj.variant_id:
             return int(obj.variant.stock_quantity or 0)
         return int(obj.product.stock_quantity or 0)
+
+
+class StoreTransferListSerializer(serializers.ListSerializer):
+    """Serialize many transfers after one Store-qty lookup."""
+
+    def to_representation(self, data):
+        transfers = list(data.all() if hasattr(data, 'all') else data)
+        lines = []
+        for transfer in transfers:
+            lines.extend(list(transfer.lines.all()))
+        qty_map = store_qty_lookup(lines)
+        self.context['store_qty_map'] = qty_map
+        self.child.context['store_qty_map'] = qty_map
+        return [self.child.to_representation(item) for item in transfers]
 
 
 class StoreTransferSerializer(serializers.ModelSerializer):
@@ -132,6 +183,7 @@ class StoreTransferSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StoreTransfer
+        list_serializer_class = StoreTransferListSerializer
         fields = [
             'id', 'number', 'kind', 'status', 'notes', 'lines',
             'created_by', 'created_by_name',
@@ -142,6 +194,11 @@ class StoreTransferSerializer(serializers.ModelSerializer):
             'settled_by', 'settled_at',
             'created_at', 'updated_at',
         ]
+
+    def to_representation(self, instance):
+        if 'store_qty_map' not in self.context:
+            self.context['store_qty_map'] = store_qty_lookup(list(instance.lines.all()))
+        return super().to_representation(instance)
 
     def get_created_by_name(self, obj):
         user = obj.created_by

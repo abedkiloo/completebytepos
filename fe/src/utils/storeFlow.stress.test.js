@@ -1,4 +1,4 @@
-import { storeDocumentsForView, storeNextStep, storeTodoDocuments, storeViewCopy } from './storeFlow';
+import { storeConfirmCopy, storeDocumentsForView, storeFilterStock, storeNextStep, storeTodoDocuments, storeViewCopy } from './storeFlow';
 
 describe('storeFlow stress', () => {
   test('labels and next steps stay stable across hundreds of documents', () => {
@@ -21,6 +21,24 @@ describe('storeFlow stress', () => {
       const copy = storeViewCopy(index % 2 === 0 ? 'reports' : 'nope');
       expect(copy.title.length).toBeGreaterThan(3);
       expect(copy.description.length).toBeGreaterThan(10);
+      const confirm = storeConfirmCopy(index % 2 === 0 ? 'receive' : 'adjust', {
+        name: `Item ${index}`,
+        quantity: index + 1,
+      });
+      expect(confirm.message).toContain('Are you sure');
+    }
+  });
+
+  test('stock filter stays correct across hundreds of typed searches', () => {
+    const rows = Array.from({ length: 200 }, (_, index) => ({
+      name: `Product ${index + 1}`,
+      sku: `SKU-${index + 1}`,
+      size_name: index % 2 === 0 ? 'Large' : 'Small',
+    }));
+    for (let index = 0; index < 400; index += 1) {
+      const hits = storeFilterStock(rows, index % 2 === 0 ? 'Large' : 'SKU-1');
+      expect(hits.length).toBeGreaterThan(0);
+      expect(storeFilterStock(rows, '').length).toBe(200);
     }
   });
 });

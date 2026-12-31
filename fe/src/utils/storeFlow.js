@@ -281,6 +281,123 @@ export function storeTodoDocuments(transfers, access = {}) {
 }
 
 /**
+ * Confirm copy before a Store save or stock update.
+ *
+ * Quantity bounds match the Store API: receive/adjust 1–1_000_000, counts
+ * 0–1_000_000. Unknown actions use a generic save question. Empty names
+ * become ``this product``.
+ *
+ * @param {string} action - ``receive``, ``adjust``, ``request``, ``send``,
+ *   ``return``, ``send-count``, ``shop-receive``, ``return-out``,
+ *   ``return-in``, or ``settle``.
+ * @param {object} [details] - Copy values.
+ * @param {string} [details.name] - Product name for a single-line save.
+ * @param {number} [details.quantity] - Units being saved.
+ * @param {number} [details.itemCount] - Draft or document lines, 0–200.
+ * @param {boolean} [details.opening] - True for a first warehouse count.
+ * @returns {{ title: string, message: string, confirmText: string, type: string }}
+ *   Dialog copy. ``type`` is ``info`` or ``warning``.
+ */
+export function storeConfirmCopy(action, details = {}) {
+  const name = String(details.name || '').trim() || 'this product';
+  const qty = Number(details.quantity);
+  const qtyText = Number.isFinite(qty) ? String(Math.trunc(qty)) : '';
+  const lineCount = Math.max(0, Number(details.itemCount) || 0);
+  const items = lineCount === 1 ? '1 product' : `${lineCount} products`;
+  const key = String(action || '');
+
+  if (key === 'receive') {
+    const opening = Boolean(details.opening);
+    return {
+      title: opening ? 'Save this first Store count?' : 'Receive into Store?',
+      message: opening
+        ? `Are you sure you want to enter ${qtyText} of ${name} as goods already in Store? Shop stock stays the same.`
+        : `Are you sure you want to receive ${qtyText} of ${name} into Store? Shop stock stays the same.`,
+      confirmText: 'Receive into Store',
+      type: 'info',
+    };
+  }
+  if (key === 'adjust') {
+    return {
+      title: 'Correct this Store count?',
+      message: `Are you sure you want to change Store quantity for ${name} by ${qtyText}? Shop stock stays the same.`,
+      confirmText: 'Save correction',
+      type: 'warning',
+    };
+  }
+  if (key === 'request') {
+    return {
+      title: 'Send this request to Store?',
+      message: `Are you sure you want to ask Store for ${items}? Stock does not move yet.`,
+      confirmText: 'Send request to Store',
+      type: 'info',
+    };
+  }
+  if (key === 'send') {
+    return {
+      title: 'Start this send?',
+      message: `Are you sure you want to start a send of ${items} to the shop? You will count the goods next.`,
+      confirmText: 'Start send',
+      type: 'info',
+    };
+  }
+  if (key === 'return') {
+    return {
+      title: 'Start this return?',
+      message: `Are you sure you want to return ${items} to Store? You will count what leaves the shop next.`,
+      confirmText: 'Start return',
+      type: 'info',
+    };
+  }
+  if (key === 'send-count') {
+    return {
+      title: 'Count and send to the shop?',
+      message: 'Are you sure you want to save this Store count and send the goods? Store stock drops. Shop stock stays until the shop counts.',
+      confirmText: 'Count and send to shop',
+      type: 'warning',
+    };
+  }
+  if (key === 'shop-receive') {
+    return {
+      title: 'Add counted goods to the shop?',
+      message: 'Are you sure you want to save this shop count? Only good units go into shop stock.',
+      confirmText: 'Count and add to shop',
+      type: 'warning',
+    };
+  }
+  if (key === 'return-out') {
+    return {
+      title: 'Send this return to Store?',
+      message: 'Are you sure you want to save this shop count and send the goods back? Shop stock drops after this count.',
+      confirmText: 'Count and send back to Store',
+      type: 'warning',
+    };
+  }
+  if (key === 'return-in') {
+    return {
+      title: 'Receive this return into Store?',
+      message: 'Are you sure you want to save this Store count? Store stock rises by the good units.',
+      confirmText: 'Count and receive into Store',
+      type: 'warning',
+    };
+  }
+  if (key === 'settle') {
+    return {
+      title: 'Close this count difference?',
+      message: 'Are you sure you want to close this difference? Stock does not change again.',
+      confirmText: 'Close the difference',
+      type: 'warning',
+    };
+  }
+  return {
+    title: 'Save this Store change?',
+    message: 'Are you sure you want to save this Store update?',
+    confirmText: 'Save',
+    type: 'info',
+  };
+}
+
+/**
  * Title and one-line description for a Store screen.
  *
  * Unknown or blank views use the home copy. Descriptions stay in shop
@@ -331,6 +448,38 @@ export function storeViewCopy(view) {
     },
   };
   return copy[key];
+}
+
+/**
+ * Filter loaded Store stock rows by name, SKU, size, or colour.
+ *
+ * Matching is a case-insensitive substring. This keeps typing on the Stock
+ * screen from reloading the page. Blank search returns every loaded row.
+ *
+ * @param {object[]} rows - Stock rows already loaded from the Store API.
+ *   Missing or non-array input returns an empty list. Length follows the
+ *   loaded page (API page size 1–200).
+ * @param {string} search - Typed filter. Null/blank keeps every row. There
+ *   is no extra length cap beyond the input string.
+ * @returns {object[]} Matching rows. Does not mutate ``rows``.
+ */
+export function storeFilterStock(rows, search) {
+  const list = Array.isArray(rows) ? rows : [];
+  const term = String(search || '').trim().toLowerCase();
+  if (!term) return list;
+  return list.filter((row) => {
+    const haystack = [
+      row?.name,
+      row?.product_name,
+      row?.sku,
+      row?.size_name,
+      row?.color_name,
+      row?.variant_label,
+    ]
+      .map((part) => String(part || '').toLowerCase())
+      .join(' ');
+    return haystack.includes(term);
+  });
 }
 
 /**

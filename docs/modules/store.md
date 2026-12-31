@@ -31,6 +31,7 @@ Existing shop, POS, field load, and Manage Stock stay unchanged while Store is o
 ## Public entry points
 
 - `StoreService.receive` / `adjust` / `list_stock` / `list_catalog` / `report`
+- Stock, catalog, and report load Store qty and in-transit qty in bulk maps, not one query per product.
 - Store catalog is the shop catalog: names, SKUs, and variants. No dummy Store products.
 - Transfer flow: `create_request` / `create_send` / `create_return`, then count, approve, confirm, settle
 - HTTP: `/api/store/`
@@ -54,7 +55,7 @@ Permissions: `store.view`, `store.request`, `store.receive`, `store.count`, `sto
 
 API + nav gated. Shop request/send/receive/return also require the sales module.
 
-Web UI is one job at a time. Sidebar: Store (to-do home), Stock, Receive goods, Store vs shop. Home shows Receive / Send / Ask / Return cards and a to-do list. Each screen has its own title and one-line job. Waiting documents sit above “start another” on send, request, and return. Each document has one confirm that saves the count and finishes that step. While that panel is open, the list buttons pause. Old `?view=` links still open the matching job.
+Web UI is one job at a time. Sidebar: Store (to-do home), Stock, Receive goods, Store vs shop. Home shows Receive / Send / Ask / Return cards and a to-do list. Home loads transfers and the report; catalog waits until a picker screen. Each screen has its own title and one-line job. Waiting documents sit above “start another” on send, request, and return. Each document has one confirm that saves the count and finishes that step. Receive, count correction, request, send, return, and count saves ask “Are you sure” before the API runs. While that panel is open, the list buttons pause. Stock search filters the loaded rows as you type and keeps the Stock screen mounted. Old `?view=` links still open the matching job.
 
 After deploy run:
 

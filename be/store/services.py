@@ -2,7 +2,8 @@
 Warehouse Store stock and two-count transfer operations.
 
 Public entry points:
-    - StoreService.receive / adjust / list_stock / report
+    - StoreService.receive / adjust / list_stock / list_catalog / report
+    - ``_store_qty_map`` / ``_in_transit_map`` batch warehouse reads
     - StoreService.create_request / create_send / create_return
     - count, approve, confirm, and settle methods on StoreTransfer
 
@@ -129,24 +130,76 @@ def _catalog_name(product, variant) -> str:
 
 
 def _in_transit_qty(product_id: int, variant_id: Optional[int]) -> int:
-    """Units that left one side and are not yet confirmed on the other."""
-    outbound = StoreTransferLine.objects.filter(
-        product_id=product_id,
-        variant_id=variant_id,
-        transfer__status__in=[
-            StoreTransfer.STATUS_IN_TRANSIT,
-            StoreTransfer.STATUS_SHOP_COUNTED,
-        ],
-    ).aggregate(total=Sum('store_counted_qty'))['total'] or 0
-    inbound = StoreTransferLine.objects.filter(
-        product_id=product_id,
-        variant_id=variant_id,
-        transfer__status__in=[
-            StoreTransfer.STATUS_RETURN_IN_TRANSIT,
-            StoreTransfer.STATUS_STORE_COUNTED_IN,
-        ],
-    ).aggregate(total=Sum('shop_counted_qty'))['total'] or 0
-    return int(outbound) + int(inbound)
+    """
+    Units that left one side and are not yet confirmed on the other.
+
+    Prefer ``_in_transit_map`` when listing many products. This helper runs
+    two aggregates and is for a single line.
+
+    Args:
+        product_id: Shop product primary key, ≥ 1.
+        variant_id: Variant primary key, or ``None`` for a product with no sizes.
+
+    Returns:
+        Non-negative integer. ``0`` when nothing is in transit.
+    """
+    key = (int(product_id), int(variant_id or 0))
+    return int(_in_transit_map().get(key, 0))
+
+
+def _store_qty_map() -> dict[tuple[int, int], int]:
+    """
+    Load every warehouse quantity in one query.
+
+    Returns:
+        Map of ``(product_id, variant_key)`` to on-hand Store units.
+        ``variant_key`` is ``0`` when the product has no sizes. Missing keys
+        mean Store quantity is 0. The map is empty when no Store rows exist.
+    """
+    return {
+        (int(row.product_id), int(row.variant_key)): int(row.quantity)
+        for row in StoreStock.objects.all().only('product_id', 'variant_key', 'quantity')
+    }
+
+
+def _in_transit_map() -> dict[tuple[int, int], int]:
+    """
+    Sum in-transit units for every product in two grouped queries.
+
+    Outbound uses store-counted qty while status is in transit or shop
+    counted. Returns use shop-counted qty while the return is on the way
+    back or counted at Store.
+
+    Returns:
+        Map of ``(product_id, variant_key)`` to units on the way.
+        ``variant_key`` is ``0`` when ``variant_id`` is null. Empty when
+        nothing is in transit.
+    """
+    totals: dict[tuple[int, int], int] = {}
+    outbound = (
+        StoreTransferLine.objects.filter(
+            transfer__status__in=[
+                StoreTransfer.STATUS_IN_TRANSIT,
+                StoreTransfer.STATUS_SHOP_COUNTED,
+            ],
+        )
+        .values('product_id', 'variant_id')
+        .annotate(total=Sum('store_counted_qty'))
+    )
+    inbound = (
+        StoreTransferLine.objects.filter(
+            transfer__status__in=[
+                StoreTransfer.STATUS_RETURN_IN_TRANSIT,
+                StoreTransfer.STATUS_STORE_COUNTED_IN,
+            ],
+        )
+        .values('product_id', 'variant_id')
+        .annotate(total=Sum('shop_counted_qty'))
+    )
+    for row in list(outbound) + list(inbound):
+        key = (int(row['product_id']), int(row['variant_id'] or 0))
+        totals[key] = totals.get(key, 0) + int(row['total'] or 0)
+    return totals
 
 
 def _audit(request, event: str, instance, changes: dict) -> None:
@@ -375,7 +428,11 @@ class StoreService:
             variants are omitted. Products with sizes and no active
             variants contribute no rows.
         """
-        products = Product.objects.filter(is_active=True, track_stock=True).order_by('name')
+        products = (
+            Product.objects.filter(is_active=True, track_stock=True)
+            .order_by('name')
+            .prefetch_related('variants__size', 'variants__color')
+        )
         term = (search or '').strip()
         if term:
             products = products.filter(
@@ -385,24 +442,39 @@ class StoreService:
                 | Q(variants__size__name__icontains=term)
                 | Q(variants__color__name__icontains=term)
             ).distinct()
+        store_qty = _store_qty_map()
+        transit_qty = _in_transit_map()
         rows: list[dict[str, Any]] = []
-        for product in products.prefetch_related('variants__size', 'variants__color'):
+        for product in products:
             if product.has_variants:
                 for variant in product.variants.all():
                     if not variant.is_active:
                         continue
-                    rows.append(self._stock_payload(product, variant))
+                    rows.append(self._stock_payload(product, variant, store_qty, transit_qty))
             else:
-                rows.append(self._stock_payload(product, None))
+                rows.append(self._stock_payload(product, None, store_qty, transit_qty))
         return rows
 
-    def _stock_payload(self, product, variant) -> dict:
-        """One shop catalog line with store, transit, and shop quantities."""
-        key = int(variant.id) if variant is not None else 0
-        row = StoreStock.objects.filter(product=product, variant_key=key).first()
-        store_qty = int(row.quantity) if row else 0
+    def _stock_payload(self, product, variant, store_qty_map, transit_map) -> dict:
+        """
+        One shop catalog line with store, transit, and shop quantities.
+
+        Args:
+            product: Active tracked shop product.
+            variant: Active variant, or ``None`` when the product has no sizes.
+            store_qty_map: ``(product_id, variant_key)`` → Store units from
+                ``_store_qty_map``. Missing keys are 0.
+            transit_map: ``(product_id, variant_key)`` → units on the way from
+                ``_in_transit_map``. Missing keys are 0.
+
+        Returns:
+            Dict used by stock, catalog, and report. Does not query the
+            database.
+        """
+        key = (int(product.id), int(variant.id) if variant is not None else 0)
+        store_qty = int(store_qty_map.get(key, 0))
         shop = _shop_qty(product, variant)
-        transit = _in_transit_qty(product.id, variant.id if variant else None)
+        transit = int(transit_map.get(key, 0))
         threshold = (
             variant.low_stock_threshold
             if variant is not None and variant.low_stock_threshold is not None
@@ -758,14 +830,7 @@ class StoreService:
             store qty is 0, or shop above its low-stock threshold while
             store is low). Caps line lists at 200 rows.
         """
-        page = 1
-        all_rows = []
-        while True:
-            chunk = self.list_stock(page=page, page_size=PAGE_SIZE_MAX)
-            all_rows.extend(chunk['results'])
-            if page * PAGE_SIZE_MAX >= chunk['count']:
-                break
-            page += 1
+        all_rows = self._catalog_rows()
         store_total = sum(r['store_qty'] for r in all_rows)
         shop_total = sum(r['shop_qty'] for r in all_rows)
         transit_total = sum(r['in_transit'] for r in all_rows)

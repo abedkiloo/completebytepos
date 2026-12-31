@@ -142,6 +142,17 @@ describe('StoreWarehouse', () => {
     expect(screen.getByText('Count and send to shop')).toBeInTheDocument();
   });
 
+  test('home loads transfers and report without waiting on catalog', async () => {
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByText('To do')).toBeInTheDocument();
+    });
+    expect(storeAPI.transfers).toHaveBeenCalled();
+    expect(storeAPI.report).toHaveBeenCalled();
+    expect(storeAPI.catalog).not.toHaveBeenCalled();
+    expect(storeAPI.stock).not.toHaveBeenCalled();
+  });
+
   test('stock view still shows store, on the way, and shop qty', async () => {
     mockSearch = '?view=stock';
     render(<StoreWarehouse />);
@@ -162,6 +173,48 @@ describe('StoreWarehouse', () => {
     });
     expect(screen.queryByTestId('store-action-send')).not.toBeInTheDocument();
     expect(screen.queryByText('Ask Store for goods')).not.toBeInTheDocument();
+  });
+
+  test('typing in stock search keeps the Stock screen and filters in place', async () => {
+    mockSearch = '?view=stock';
+    storeAPI.stock.mockResolvedValue({
+      data: {
+        results: [
+          {
+            product_id: 1,
+            variant_id: null,
+            name: 'Shop Shirt (Large / Blue)',
+            sku: 'SHOP-SHIRT-1',
+            store_qty: 6,
+            in_transit: 2,
+            shop_qty: 4,
+            low_store: false,
+          },
+          {
+            product_id: 2,
+            variant_id: null,
+            name: 'Shop Cooking Oil 1L',
+            sku: 'OIL-1',
+            store_qty: 3,
+            in_transit: 0,
+            shop_qty: 13,
+            low_store: false,
+          },
+        ],
+      },
+    });
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByTestId('store-stock-search')).toBeInTheDocument();
+    });
+    const stockCalls = storeAPI.stock.mock.calls.length;
+    fireEvent.change(screen.getByTestId('store-stock-search'), { target: { value: 'oil' } });
+    expect(screen.getByTestId('store-stock-search')).toHaveValue('oil');
+    expect(screen.getByText('Shop Cooking Oil 1L')).toBeInTheDocument();
+    expect(screen.queryByText('Shop Shirt (Large / Blue)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'In Store 6' })).toBeInTheDocument();
+    expect(screen.queryByText('Receive goods')).not.toBeInTheDocument();
+    expect(storeAPI.stock.mock.calls.length).toBe(stockCalls);
   });
 
   test('receive picker lists shop variant names from the catalog', async () => {
@@ -208,8 +261,40 @@ describe('StoreWarehouse', () => {
     expect(screen.queryByText('Save store count')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('store-primary-action'));
     await waitFor(() => {
+      expect(screen.getByText(/Are you sure you want to save this Store count and send the goods/)).toBeInTheDocument();
+    });
+    expect(storeAPI.storeCount).not.toHaveBeenCalled();
+    const confirmButtons = screen.getAllByRole('button', { name: 'Count and send to shop' });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await waitFor(() => {
       expect(storeAPI.storeCount).toHaveBeenCalled();
       expect(storeAPI.storeApprove).toHaveBeenCalledWith(11);
+    });
+  });
+
+  test('receive asks before saving and cancel leaves Store unchanged', async () => {
+    mockSearch = '?view=receive';
+    storeAPI.receive.mockResolvedValue({ data: { id: 1 } });
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByText('Receive into Store')).toBeInTheDocument();
+    });
+    const select = document.querySelector('select');
+    fireEvent.change(select, { target: { value: '1:9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Receive into Store' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Are you sure you want to receive 1 of Shop Shirt/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(storeAPI.receive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Receive into Store' }));
+    await waitFor(() => {
+      expect(screen.getByText('Receive into Store?')).toBeInTheDocument();
+    });
+    const receiveButtons = screen.getAllByRole('button', { name: 'Receive into Store' });
+    fireEvent.click(receiveButtons[receiveButtons.length - 1]);
+    await waitFor(() => {
+      expect(storeAPI.receive).toHaveBeenCalled();
     });
   });
 });

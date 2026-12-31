@@ -158,7 +158,7 @@ class StoreViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'])
     def transfers(self, request):
         """List transfer documents. Optional ``status`` and ``kind`` filters."""
-        qs = StoreTransfer.objects.all().prefetch_related(
+        qs = StoreTransfer.objects.select_related('created_by').prefetch_related(
             'lines__product', 'lines__variant__size', 'lines__variant__color',
         )
         status_filter = request.query_params.get('status')
@@ -172,7 +172,7 @@ class StoreViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         """One transfer document."""
         try:
-            transfer = StoreTransfer.objects.prefetch_related(
+            transfer = StoreTransfer.objects.select_related('created_by').prefetch_related(
                 'lines__product', 'lines__variant__size', 'lines__variant__color',
             ).get(pk=pk)
         except StoreTransfer.DoesNotExist:
@@ -245,7 +245,7 @@ class StoreViewSet(viewsets.ViewSet):
                 transfer = fn(int(pk), user=request.user, request=request)
         except (ValidationError, StoreTransfer.DoesNotExist) as exc:
             return _error(exc)
-        transfer = StoreTransfer.objects.prefetch_related(
+        transfer = StoreTransfer.objects.select_related('created_by').prefetch_related(
             'lines__product', 'lines__variant__size', 'lines__variant__color',
         ).get(pk=transfer.pk)
         return Response(StoreTransferSerializer(transfer).data)
@@ -313,7 +313,7 @@ class StoreViewSet(viewsets.ViewSet):
             )
         except (ValidationError, StoreTransfer.DoesNotExist) as exc:
             return _error(exc)
-        transfer = StoreTransfer.objects.prefetch_related(
+        transfer = StoreTransfer.objects.select_related('created_by').prefetch_related(
             'lines__product', 'lines__variant__size', 'lines__variant__color',
         ).get(pk=transfer.pk)
         return Response(StoreTransferSerializer(transfer).data)

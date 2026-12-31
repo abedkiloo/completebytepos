@@ -7,6 +7,8 @@ import {
   storeParseQty,
   storeStatusLabel,
   storeTodoDocuments,
+  storeConfirmCopy,
+  storeFilterStock,
   storeViewCopy,
   storeViewFromSearch,
 } from './storeFlow';
@@ -81,6 +83,31 @@ describe('storeFlow', () => {
       { canCount: true }
     );
     expect(rows.map((row) => row.id)).toEqual([1]);
+  });
+
+  test('receive and count saves ask before stock moves', () => {
+    const receive = storeConfirmCopy('receive', { name: 'Shop Oil', quantity: 5 });
+    expect(receive.message).toContain('Are you sure you want to receive 5 of Shop Oil into Store?');
+    expect(receive.confirmText).toBe('Receive into Store');
+    const send = storeConfirmCopy('send-count');
+    expect(send.message).toContain('Store stock drops');
+    expect(storeConfirmCopy('nope').title).toBe('Save this Store change?');
+    expect(storeConfirmCopy('receive', {}).message).toContain('this product');
+  });
+
+  test('stock filter matches name or SKU and keeps every row when blank', () => {
+    const rows = [
+      { name: 'Shop Cooking Oil 1L', sku: 'OIL-1', size_name: '', color_name: '' },
+      { name: 'Shop Shirt (Large / Blue)', sku: 'SHOP-SHIRT-1', size_name: 'Large', color_name: 'Blue' },
+    ];
+    expect(storeFilterStock(rows, '')).toHaveLength(2);
+    expect(storeFilterStock(rows, null)).toHaveLength(2);
+    expect(storeFilterStock(null, 'oil')).toEqual([]);
+    expect(storeFilterStock(rows, 'oil').map((row) => row.sku)).toEqual(['OIL-1']);
+    expect(storeFilterStock(rows, 'shirt-1').map((row) => row.sku)).toEqual(['SHOP-SHIRT-1']);
+    expect(storeFilterStock(rows, 'large').map((row) => row.sku)).toEqual(['SHOP-SHIRT-1']);
+    expect(storeFilterStock(rows, 'missing')).toEqual([]);
+    expect(storeFilterStock(rows, '<script>oil</script>')).toEqual([]);
   });
 
   test('send view hides returns and finished sends', () => {

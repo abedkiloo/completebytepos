@@ -33,11 +33,14 @@ import {
   storeNextStep,
   storeParseQty,
   storeStatusLabel,
+  storeConfirmCopy,
+  storeFilterStock,
   storeTodoDocuments,
   storeViewCopy,
   storeViewFromSearch,
 } from '../../utils/storeFlow';
 import { toast } from '../../utils/toast';
+import ConfirmDialog from '../ConfirmDialog/ConfirmDialog';
 import SearchableSelect from '../Shared/SearchableSelect';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -113,6 +116,7 @@ const StoreWarehouse = () => {
   const [loading, setLoading] = useState(true);
   const [stock, setStock] = useState([]);
   const [search, setSearch] = useState('');
+  const [searchHits, setSearchHits] = useState(null);
   const [transfers, setTransfers] = useState([]);
   const [report, setReport] = useState(null);
   const [catalog, setCatalog] = useState([]);
@@ -124,6 +128,7 @@ const StoreWarehouse = () => {
   const [activeDoc, setActiveDoc] = useState(null);
   const [counts, setCounts] = useState({});
   const [busy, setBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState(null);
 
   useEffect(() => {
     const next = storeViewFromSearch(location.search);
@@ -135,10 +140,40 @@ const StoreWarehouse = () => {
     setView(next);
   }, [location.search, shopOn, navigate]);
 
-  const loadStock = useCallback(async () => {
-    const response = await storeAPI.stock({ search, page_size: 200 });
-    setStock(response.data.results || []);
-  }, [search]);
+  /**
+   * Load the Store stock page used by the Stock screen and home totals.
+   *
+   * Search typing does not call this. The Stock screen filters the loaded
+   * rows in place so one key does not replace the page with a loading
+   * skeleton. Page size is 1–200; this load uses 200.
+   *
+   * @param {string} [term=''] - Optional name/SKU filter for a full page of
+   *   200 rows. Blank loads the unfiltered page.
+   * @returns {Promise<object[]>} Rows stored in state. Empty when the API
+   *   returns no results.
+   */
+  const loadStock = useCallback(async (term = '') => {
+    const response = await storeAPI.stock({
+      search: String(term || '').trim(),
+      page_size: 200,
+    });
+    const rows = response.data.results || [];
+    if (!String(term || '').trim()) {
+      setStock(rows);
+      setSearchHits(null);
+    }
+    return rows;
+  }, []);
+
+  /**
+   * Load shop catalog lines for Store pickers.
+   *
+   * @returns {Promise<void>} Updates catalog state. Page size is 200.
+   */
+  const loadCatalog = useCallback(async () => {
+    const catalogRes = await storeAPI.catalog({ page_size: 200 });
+    setCatalog(catalogRes.data.results || catalogRes.data || []);
+  }, []);
 
   const loadTransfers = useCallback(async () => {
     const response = await storeAPI.transfers();
@@ -151,16 +186,18 @@ const StoreWarehouse = () => {
     setReport(response.data);
   }, [canReport]);
 
+  const needsCatalog = ['receive', 'send', 'requests', 'returns'].includes(view);
+  const needsStock = view === 'stock' || !canReport;
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        await Promise.all([loadStock(), loadTransfers(), loadReport()]);
-        const catalogRes = await storeAPI.catalog({ page_size: 200 });
-        if (!cancelled) {
-          setCatalog(catalogRes.data.results || catalogRes.data || []);
-        }
+        const jobs = [loadTransfers(), loadReport()];
+        if (needsStock) jobs.push(loadStock());
+        if (needsCatalog) jobs.push(loadCatalog());
+        await Promise.all(jobs);
       } catch (error) {
         if (!cancelled) toast.error(apiError(error));
       } finally {
@@ -170,9 +207,67 @@ const StoreWarehouse = () => {
     return () => {
       cancelled = true;
     };
-  }, [loadStock, loadTransfers, loadReport]);
+  }, [loadStock, loadCatalog, loadTransfers, loadReport, needsStock, needsCatalog, view]);
+
+  /**
+   * Load picker catalog when correcting a Store count.
+   *
+   * Opening that form must not replace the Stock page with a loading
+   * skeleton.
+   *
+   * @returns {void}
+   */
+  useEffect(() => {
+    if (view !== 'stock' || !showAdjust) return undefined;
+    let cancelled = false;
+    loadCatalog().catch((error) => {
+      if (!cancelled) toast.error(apiError(error));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, showAdjust, loadCatalog]);
+
+  /**
+   * When the loaded stock page is full (200 rows), look up extra matches
+   * after typing pauses. The Stock screen stays mounted.
+   *
+   * @returns {void}
+   */
+  useEffect(() => {
+    if (view !== 'stock') {
+      setSearchHits(null);
+      return undefined;
+    }
+    const term = search.trim();
+    if (!term || stock.length < 200) {
+      setSearchHits(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const rows = await loadStock(term);
+        if (!cancelled) setSearchHits(rows);
+      } catch (error) {
+        if (!cancelled) toast.error(apiError(error));
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [search, view, stock.length, loadStock]);
 
   const totals = useMemo(() => {
+    if (report && report.store_qty != null) {
+      return {
+        store: Number(report.store_qty || 0),
+        shop: Number(report.shop_qty || 0),
+        transit: Number(report.in_transit || 0),
+        low: stock.reduce((count, row) => count + (row.low_store ? 1 : 0), 0),
+      };
+    }
     return stock.reduce(
       (acc, row) => ({
         store: acc.store + Number(row.store_qty || 0),
@@ -182,11 +277,15 @@ const StoreWarehouse = () => {
       }),
       { store: 0, shop: 0, transit: 0, low: 0 }
     );
-  }, [stock]);
+  }, [report, stock]);
 
   const pickerOptions = useMemo(() => catalogSelectOptions(catalog), [catalog]);
   const todos = useMemo(() => storeTodoDocuments(transfers, access), [transfers, access]);
   const viewDocs = useMemo(() => storeDocumentsForView(transfers, view), [transfers, view]);
+  const visibleStock = useMemo(() => {
+    if (Array.isArray(searchHits)) return searchHits;
+    return storeFilterStock(stock, search);
+  }, [searchHits, stock, search]);
 
   const openView = (next) => {
     setDraftLines([]);
@@ -195,9 +294,10 @@ const StoreWarehouse = () => {
   };
 
   const refresh = async () => {
-    await Promise.all([loadStock(), loadTransfers(), loadReport()]);
-    const catalogRes = await storeAPI.catalog({ page_size: 200 });
-    setCatalog(catalogRes.data.results || catalogRes.data || []);
+    const jobs = [loadTransfers(), loadReport()];
+    if (needsStock) jobs.push(loadStock());
+    if (needsCatalog || (view === 'stock' && showAdjust)) jobs.push(loadCatalog());
+    await Promise.all(jobs);
   };
 
   const addDraftLine = () => {
@@ -222,31 +322,62 @@ const StoreWarehouse = () => {
     setLineForm({ catalog_key: '', quantity: 1 });
   };
 
-  const submitReceive = async (event) => {
+  /**
+   * Open the save confirmation. The save runs only after Confirm.
+   *
+   * @param {object} copy - Title, message, confirmText, and type from
+   *   {@link storeConfirmCopy}.
+   * @param {Function} run - Async save to run after confirm.
+   * @returns {void}
+   */
+  const askConfirm = (copy, run) => {
+    setPendingConfirm({ ...copy, run });
+  };
+
+  /**
+   * Run the pending Store save after the person confirms.
+   *
+   * @returns {Promise<void>} Keeps the dialog open while the save runs,
+   *   then closes it. A second click is ignored while ``busy`` is true.
+   */
+  const confirmPending = async () => {
+    if (!pendingConfirm?.run || busy) return;
+    const run = pendingConfirm.run;
+    await run();
+    setPendingConfirm(null);
+  };
+
+  const submitReceive = (event) => {
     event.preventDefault();
     const qty = storeParseQty(receiveForm.quantity, STORE_QTY_MIN, STORE_QTY_MAX);
     if (!receiveForm.catalog_key || qty == null) {
       toast.error('Choose a product and a quantity from 1 to 1,000,000.');
       return;
     }
-    setBusy(true);
-    try {
-      await storeAPI.receive({
-        ...storeCatalogPayload(receiveForm.catalog_key),
-        quantity: qty,
-        opening: Boolean(receiveForm.opening),
-      });
-      toast.success('Received into Store. Shop stock is unchanged.');
-      setReceiveForm({ catalog_key: '', quantity: 1, opening: false });
-      await refresh();
-    } catch (error) {
-      toast.error(apiError(error));
-    } finally {
-      setBusy(false);
-    }
+    const name = pickerOptions.find((row) => row.id === receiveForm.catalog_key)?.name;
+    askConfirm(
+      storeConfirmCopy('receive', { name, quantity: qty, opening: receiveForm.opening }),
+      async () => {
+        setBusy(true);
+        try {
+          await storeAPI.receive({
+            ...storeCatalogPayload(receiveForm.catalog_key),
+            quantity: qty,
+            opening: Boolean(receiveForm.opening),
+          });
+          toast.success('Received into Store. Shop stock is unchanged.');
+          setReceiveForm({ catalog_key: '', quantity: 1, opening: false });
+          await refresh();
+        } catch (error) {
+          toast.error(apiError(error));
+        } finally {
+          setBusy(false);
+        }
+      }
+    );
   };
 
-  const submitAdjust = async (event) => {
+  const submitAdjust = (event) => {
     event.preventDefault();
     const qty = storeParseQty(Math.abs(Number(adjustForm.quantity)), STORE_QTY_MIN, STORE_QTY_MAX);
     const signed = Number(adjustForm.quantity);
@@ -254,55 +385,66 @@ const StoreWarehouse = () => {
       toast.error('Choose a product and a quantity that is not zero.');
       return;
     }
-    setBusy(true);
-    try {
-      await storeAPI.adjust({
-        ...storeCatalogPayload(adjustForm.catalog_key),
-        quantity: Math.trunc(signed),
-        notes: adjustForm.notes,
-      });
-      toast.success('Store quantity adjusted.');
-      await refresh();
-    } catch (error) {
-      toast.error(apiError(error));
-    } finally {
-      setBusy(false);
-    }
+    const name = pickerOptions.find((row) => row.id === adjustForm.catalog_key)?.name;
+    askConfirm(
+      storeConfirmCopy('adjust', { name, quantity: Math.trunc(signed) }),
+      async () => {
+        setBusy(true);
+        try {
+          await storeAPI.adjust({
+            ...storeCatalogPayload(adjustForm.catalog_key),
+            quantity: Math.trunc(signed),
+            notes: adjustForm.notes,
+          });
+          toast.success('Store quantity adjusted.');
+          await refresh();
+        } catch (error) {
+          toast.error(apiError(error));
+        } finally {
+          setBusy(false);
+        }
+      }
+    );
   };
 
-  const submitDraft = async (kind) => {
+  const submitDraft = (kind) => {
     if (draftLines.length === 0) {
       toast.error('Add at least one product.');
       return;
     }
-    setBusy(true);
-    try {
-      const payload = {
-        lines: draftLines.map((row) => ({
-          product_id: row.product_id,
-          ...(row.variant_id ? { variant_id: row.variant_id } : {}),
-          quantity: row.quantity,
-        })),
-      };
-      let created;
-      if (kind === 'request') created = await storeAPI.requestGoods(payload);
-      if (kind === 'send') created = await storeAPI.send(payload);
-      if (kind === 'return') created = await storeAPI.startReturn(payload);
-      toast.success(
-        kind === 'request'
-          ? 'Shop request sent to Store.'
-          : kind === 'send'
-            ? 'Send started. Count the goods next.'
-            : 'Return started. Count what is leaving the shop.'
-      );
-      setDraftLines([]);
-      await refresh();
-      if (created?.data) startCount(created.data);
-    } catch (error) {
-      toast.error(apiError(error));
-    } finally {
-      setBusy(false);
-    }
+    askConfirm(
+      storeConfirmCopy(kind, { itemCount: draftLines.length }),
+      async () => {
+        setBusy(true);
+        try {
+          const payload = {
+            lines: draftLines.map((row) => ({
+              product_id: row.product_id,
+              ...(row.variant_id ? { variant_id: row.variant_id } : {}),
+              quantity: row.quantity,
+            })),
+          };
+          let created;
+          if (kind === 'request') created = await storeAPI.requestGoods(payload);
+          if (kind === 'send') created = await storeAPI.send(payload);
+          if (kind === 'return') created = await storeAPI.startReturn(payload);
+          toast.success(
+            kind === 'request'
+              ? 'Shop request sent to Store.'
+              : kind === 'send'
+                ? 'Send started. Count the goods next.'
+                : 'Return started. Count what is leaving the shop.'
+          );
+          setDraftLines([]);
+          await refresh();
+          if (created?.data) startCount(created.data);
+        } catch (error) {
+          toast.error(apiError(error));
+        } finally {
+          setBusy(false);
+        }
+      }
+    );
   };
 
   const startCount = (doc) => {
@@ -325,7 +467,7 @@ const StoreWarehouse = () => {
     })),
   });
 
-  const runPrimaryAction = async () => {
+  const runPrimaryAction = () => {
     if (!activeDoc) return;
     const step = storeNextStep(activeDoc, access);
     if (!step.canAct) return;
@@ -340,35 +482,38 @@ const StoreWarehouse = () => {
         return;
       }
     }
-    setBusy(true);
-    try {
-      if (step.key === 'send') {
-        await storeAPI.storeCount(activeDoc.id, countPayload());
-        await storeAPI.storeApprove(activeDoc.id);
-        toast.success('Counted goods are on the way to the shop.');
-      } else if (step.key === 'shop-receive') {
-        await storeAPI.shopCount(activeDoc.id, countPayload());
-        await storeAPI.shopConfirm(activeDoc.id);
-        toast.success('Counted good units are now in shop stock.');
-      } else if (step.key === 'return-out') {
-        await storeAPI.shopCountOut(activeDoc.id, countPayload());
-        await storeAPI.shopConfirmOut(activeDoc.id);
-        toast.success('Return is on the way to Store.');
-      } else if (step.key === 'return-in') {
-        await storeAPI.storeCountIn(activeDoc.id, countPayload());
-        await storeAPI.storeConfirmIn(activeDoc.id);
-        toast.success('Store received the counted goods.');
-      } else if (step.key === 'settle') {
-        await storeAPI.settle(activeDoc.id, { notes: 'Settled' });
-        toast.success('Difference closed.');
+    const confirmKey = step.key === 'send' ? 'send-count' : step.key;
+    askConfirm(storeConfirmCopy(confirmKey), async () => {
+      setBusy(true);
+      try {
+        if (step.key === 'send') {
+          await storeAPI.storeCount(activeDoc.id, countPayload());
+          await storeAPI.storeApprove(activeDoc.id);
+          toast.success('Counted goods are on the way to the shop.');
+        } else if (step.key === 'shop-receive') {
+          await storeAPI.shopCount(activeDoc.id, countPayload());
+          await storeAPI.shopConfirm(activeDoc.id);
+          toast.success('Counted good units are now in shop stock.');
+        } else if (step.key === 'return-out') {
+          await storeAPI.shopCountOut(activeDoc.id, countPayload());
+          await storeAPI.shopConfirmOut(activeDoc.id);
+          toast.success('Return is on the way to Store.');
+        } else if (step.key === 'return-in') {
+          await storeAPI.storeCountIn(activeDoc.id, countPayload());
+          await storeAPI.storeConfirmIn(activeDoc.id);
+          toast.success('Store received the counted goods.');
+        } else if (step.key === 'settle') {
+          await storeAPI.settle(activeDoc.id, { notes: 'Settled' });
+          toast.success('Difference closed.');
+        }
+        setActiveDoc(null);
+        await refresh();
+      } catch (error) {
+        toast.error(apiError(error));
+      } finally {
+        setBusy(false);
       }
-      setActiveDoc(null);
-      await refresh();
-    } catch (error) {
-      toast.error(apiError(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   /**
@@ -579,9 +724,26 @@ const StoreWarehouse = () => {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Name or SKU"
+                data-testid="store-stock-search"
+                autoComplete="off"
               />
             </FilterField>
-            <Button type="button" variant="outline" onClick={loadStock}>Search</Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const term = search.trim();
+                if (!term || stock.length < 200) {
+                  setSearchHits(null);
+                  return;
+                }
+                loadStock(term)
+                  .then((rows) => setSearchHits(rows))
+                  .catch((error) => toast.error(apiError(error)));
+              }}
+            >
+              Search
+            </Button>
           </FilterBar>
           {canAdjust && (
             <div>
@@ -617,6 +779,12 @@ const StoreWarehouse = () => {
               title="No shop products yet"
               description="Add products in Products first. Store uses those names and variants, then you receive goods into the warehouse."
             />
+          ) : visibleStock.length === 0 ? (
+            <EmptyState
+              icon={Package}
+              title="No matching products"
+              description="Try another name or SKU. The rest of Store stays on this screen."
+            />
           ) : (
             <DataTable>
               <DataTableHeader>
@@ -627,7 +795,7 @@ const StoreWarehouse = () => {
                 <DataTableHead>In shop</DataTableHead>
               </DataTableHeader>
               <DataTableBody>
-                {stock.map((row) => (
+                {visibleStock.map((row) => (
                   <DataTableRow key={`${row.product_id}-${row.variant_id || 0}`}>
                     <DataTableCell>
                       {row.name}{' '}
@@ -831,6 +999,19 @@ const StoreWarehouse = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title}
+        message={pendingConfirm?.message}
+        confirmText={pendingConfirm?.confirmText}
+        type={pendingConfirm?.type || 'info'}
+        busy={busy}
+        onConfirm={confirmPending}
+        onCancel={() => {
+          if (!busy) setPendingConfirm(null);
+        }}
+      />
     </PageShell>
   );
 };
