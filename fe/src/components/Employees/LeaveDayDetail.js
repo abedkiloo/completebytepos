@@ -11,13 +11,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-import { formatLeaveDay, kindLabel, statusDisplay } from './leaveDisplay';
+import { LEAVE_NOTE_MAX, formatLeaveDay, kindLabel, statusDisplay } from './leaveDisplay';
 
 /**
  * Day detail panel: requester note, status, manager note, and optional decide.
  *
  * Used from My leave, Approvals, and Team coverage. Both notes stay visible
- * after a decision. Decline requires a note to staff.
+ * after a decision. Decline requires a note to staff. When ``row.can_edit_note``
+ * is true, a manager may change that note (0–1000 characters) without changing
+ * the approve or decline.
  *
  * @param {object} props
  * @param {object|null} props.row - Leave row payload, or null when closed.
@@ -25,7 +27,9 @@ import { formatLeaveDay, kindLabel, statusDisplay } from './leaveDisplay';
  * @param {() => void} props.onClose - Close handler.
  * @param {(row: object, decision: string, note: string) => Promise<void>} [props.onDecide]
  *   Optional approve/decline callback when ``row.can_decide``.
- * @param {boolean} [props.deciding] - True while a decide call is in flight.
+ * @param {(row: object, note: string) => Promise<void>} [props.onSaveNote]
+ *   Optional save callback when ``row.can_edit_note``.
+ * @param {boolean} [props.deciding] - True while a decide or note save is in flight.
  * @returns {JSX.Element|null}
  */
 export default function LeaveDayDetail({
@@ -33,13 +37,16 @@ export default function LeaveDayDetail({
   open = Boolean(row),
   onClose,
   onDecide,
+  onSaveNote,
   deciding = false,
 }) {
   const [decisionNote, setDecisionNote] = useState('');
+  const [editNote, setEditNote] = useState('');
 
   useEffect(() => {
     setDecisionNote('');
-  }, [row?.id]);
+    setEditNote((row?.decision_note || '').trim());
+  }, [row?.id, row?.decision_note]);
 
   if (!row) return null;
 
@@ -47,7 +54,9 @@ export default function LeaveDayDetail({
   const staffNote = (row.note || '').trim();
   const managerNote = (row.decision_note || '').trim();
   const canDecide = Boolean(row.can_decide && onDecide);
+  const canEditNote = Boolean(row.can_edit_note && onSaveNote);
   const declineBlocked = !decisionNote.trim();
+  const editDeclineBlocked = row.status === 'rejected' && !editNote.trim();
 
   const managerNoteBlock = () => {
     if (row.status === 'pending') {
@@ -55,6 +64,25 @@ export default function LeaveDayDetail({
         <p className="text-sm text-muted-foreground" data-testid="leave-manager-note">
           Waiting for decision.
         </p>
+      );
+    }
+    if (canEditNote) {
+      return (
+        <div className="space-y-2">
+          <Label htmlFor="leave-edit-manager-note">Note from manager</Label>
+          <textarea
+            id="leave-edit-manager-note"
+            aria-label="Note from manager"
+            rows={5}
+            maxLength={LEAVE_NOTE_MAX}
+            placeholder={row.status === 'rejected' ? 'Required when you decline' : 'Optional note to staff'}
+            className="min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            value={editNote}
+            onChange={(event) => setEditNote(event.target.value)}
+            data-testid="leave-manager-note"
+          />
+          <p className="text-xs text-muted-foreground">{editNote.length}/{LEAVE_NOTE_MAX}</p>
+        </div>
       );
     }
     if (!managerNote) {
@@ -120,9 +148,11 @@ export default function LeaveDayDetail({
           </div>
 
           <div className="space-y-1.5 border-t pt-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Note from manager
-            </p>
+            {canEditNote ? null : (
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Note from manager
+              </p>
+            )}
             {managerNoteBlock()}
           </div>
 
@@ -132,14 +162,14 @@ export default function LeaveDayDetail({
               <textarea
                 id="leave-decision-note"
                 aria-label="Note to staff"
-                rows={3}
-                maxLength={300}
+                rows={5}
+                maxLength={LEAVE_NOTE_MAX}
                 placeholder="Required when you decline"
                 className="min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 value={decisionNote}
                 onChange={(event) => setDecisionNote(event.target.value)}
               />
-              <p className="text-xs text-muted-foreground">{decisionNote.length}/300</p>
+              <p className="text-xs text-muted-foreground">{decisionNote.length}/{LEAVE_NOTE_MAX}</p>
             </div>
           ) : null}
         </div>
@@ -163,6 +193,19 @@ export default function LeaveDayDetail({
             >
               <X className="mr-1 h-4 w-4" />
               Decline
+            </Button>
+          </DialogFooter>
+        ) : null}
+
+        {canEditNote ? (
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              disabled={deciding || editDeclineBlocked}
+              title={editDeclineBlocked ? 'Add a note to decline' : undefined}
+              onClick={() => onSaveNote(row, editNote.trim())}
+            >
+              Save note
             </Button>
           </DialogFooter>
         ) : null}

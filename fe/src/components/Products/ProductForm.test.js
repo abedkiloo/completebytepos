@@ -114,6 +114,7 @@ import { productsAPI, categoriesAPI, sizesAPI, colorsAPI, suppliersAPI } from '.
 import { applyVariantDraftsAfterProductSave } from '../../utils/variantDrafts';
 import { toast } from '../../utils/toast';
 import { useStoreSettings } from '../../hooks/useStoreSettings';
+import { useModuleSettings } from '../../hooks/useModuleSettings';
 import { useProductVariantsEnabled } from '../../hooks/useProductVariantsEnabled';
 import ProductForm from './ProductForm';
 
@@ -138,6 +139,9 @@ describe('ProductForm integration', () => {
     };
     useStoreSettings.mockReturnValue({
       settings: { maker_checker_enabled: false },
+    });
+    useModuleSettings.mockReturnValue({
+      settings: { hold_old_price_until_stock_finishes: true },
     });
     useProductVariantsEnabled.mockReturnValue(true);
     productsAPI.create.mockClear();
@@ -550,5 +554,67 @@ describe('ProductForm integration', () => {
     ).toBeInTheDocument();
     expect(document.querySelector('input[name="selling_price"]').value).toBe('180.00');
     expect(screen.getByText(/Shop still sells at/i)).toBeInTheDocument();
+  });
+
+  test('confirm dialog says remaining stock keeps the current price when hold is on', async () => {
+    useProductVariantsEnabled.mockReturnValue(false);
+    render(
+      <ProductForm
+        product={{
+          id: 12,
+          name: 'Cooking Oil 1L',
+          category: 1,
+          price: '100.00',
+          selling_price: '100.00',
+          mrp: '200.00',
+          cost: '40.00',
+          stock_quantity: 10,
+          has_variants: false,
+        }}
+        categories={categories}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />
+    );
+    fireEvent.change(document.querySelector('input[name="selling_price"]'), {
+      target: { name: 'selling_price', value: '180.00' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update/i }));
+    expect(
+      await screen.findByText(/Pieces already in stock keep the current selling price until they finish/i)
+    ).toBeInTheDocument();
+    expect(productsAPI.update).not.toHaveBeenCalled();
+  });
+
+  test('confirm dialog says every remaining piece takes the new price when hold is off', async () => {
+    useProductVariantsEnabled.mockReturnValue(false);
+    useModuleSettings.mockReturnValue({
+      settings: { hold_old_price_until_stock_finishes: false },
+    });
+    render(
+      <ProductForm
+        product={{
+          id: 13,
+          name: 'Cooking Oil 1L',
+          category: 1,
+          price: '100.00',
+          selling_price: '100.00',
+          mrp: '200.00',
+          cost: '40.00',
+          stock_quantity: 10,
+          has_variants: false,
+        }}
+        categories={categories}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />
+    );
+    fireEvent.change(document.querySelector('input[name="selling_price"]'), {
+      target: { name: 'selling_price', value: '180.00' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update/i }));
+    expect(
+      await screen.findByText(/every remaining piece at once/i)
+    ).toBeInTheDocument();
   });
 });

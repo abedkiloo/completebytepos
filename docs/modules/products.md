@@ -26,7 +26,7 @@ Product catalog: categories, sizes/colors, units, products, and variants. Owns s
 - Stock/price/cost ≥ 0 (DB check on stock).
 - Cost, margin, profit, and stock value are returned only to an admin or super admin, or to a role with `products.view_cost` or `reports.profit` checked. A supplier phone on the product is returned only to management.
 - Variant parents: sellable stock is variant-level for POS.
-- Selling price and cost can be edited without changing stock. `queued_price` / `queued_cost` hold the next amounts while `inventory.hold_old_price_until_stock_finishes` is on and quantity remains. Cost fields, including `queued_cost`, stay hidden from roles that cannot see cost.
+- Selling price and cost can be edited without changing stock. `queued_price` / `queued_cost` hold the next amounts while `inventory.hold_old_price_until_stock_finishes` is on and quantity remains. The product confirm dialog states whether remaining pieces keep the current amounts or every remaining piece takes the new amounts. Cost fields, including `queued_cost`, stay hidden from roles that cannot see cost.
 - Hard delete blocked if stock/history/sales usage exists.
 
 ## Audit

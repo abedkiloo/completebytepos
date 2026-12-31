@@ -3,7 +3,8 @@ HTTP API for one-day leave and sick days.
 
 Signed-in staff with ``employees.leave_request`` may ask. A manager or
 director with ``employees.leave_approve`` may decide the requests they
-are allowed to see. The employees.leave_requests feature must be on.
+are allowed to see, and may later edit the manager note on a decided day.
+The employees.leave_requests feature must be on.
 """
 
 from datetime import datetime
@@ -16,10 +17,12 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsAdminOrSuperAdmin, RequirePerm
 from employees.leave import (
+    NOTE_MAX,
     allowance_payload,
     allowance_people,
     decide_leave,
     file_leave,
+    update_leave_decision_note,
     leave_rows,
     row_payload,
     set_person_leave_days,
@@ -95,7 +98,7 @@ class LeaveRequestListView(APIView):
 
         Args:
             request: JSON ``kind`` (``leave`` or ``sick``), ``day``
-                (``YYYY-MM-DD``), and optional ``note`` of 0–300 characters.
+                (``YYYY-MM-DD``), and optional ``note`` of 0–1000 characters.
 
         Returns:
             Response 201 with the pending row.
@@ -113,7 +116,7 @@ class LeaveRequestListView(APIView):
             request.user,
             kind=kind,
             day=day,
-            note=str(request.data.get('note') or '')[:400],
+            note=str(request.data.get('note') or '')[: NOTE_MAX + 1],
         )
         return Response(row_payload(leave, request.user), status=201)
 
@@ -129,7 +132,7 @@ class LeaveDecisionView(APIView):
 
         Args:
             request: JSON ``decision`` (``approved`` or ``rejected``) and
-                optional ``note`` of 0–300 characters. A note is required
+                optional ``note`` of 0–1000 characters. A note is required
                 when declining.
             pk: Leave request id, a positive integer.
 
@@ -149,10 +152,44 @@ class LeaveDecisionView(APIView):
                 request.user,
                 leave,
                 decision=str(request.data.get('decision') or '').strip()[:12],
-                note=str(request.data.get('note') or '')[:400],
+                note=str(request.data.get('note') or '')[: NOTE_MAX + 1],
             )
         except PermissionDenied:
             raise
+        return Response(row_payload(updated, request.user))
+
+
+class LeaveDecisionNoteView(APIView):
+    """Edit the manager note after a day is approved or declined."""
+
+    permission_classes = [IsAuthenticated, _LeaveFeature, RequirePerm('employees', 'leave_approve')]
+
+    def patch(self, request, pk):
+        """
+        Replace the manager note on a decided request.
+
+        Args:
+            request: JSON ``note`` of 0–1000 characters. A declined day
+                still needs a non-blank note.
+            pk: Leave request id, a positive integer.
+
+        Returns:
+            Response 200 with the updated row. Status is unchanged.
+
+        Raises:
+            ValidationError: Unknown id, pending day, blank decline note,
+                or a note longer than 1000 characters.
+            PermissionDenied: This person cannot decide this employee.
+        """
+        try:
+            leave = LeaveRequest.objects.select_related('user', 'user__profile').get(pk=pk)
+        except (LeaveRequest.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({'id': 'That request was not found.'})
+        updated = update_leave_decision_note(
+            request.user,
+            leave,
+            note=str(request.data.get('note') or '')[: NOTE_MAX + 1],
+        )
         return Response(row_payload(updated, request.user))
 
 

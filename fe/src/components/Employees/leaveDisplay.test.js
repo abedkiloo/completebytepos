@@ -1,4 +1,5 @@
 import {
+  LEAVE_NOTE_MAX,
   addDays,
   formatLeaveDay,
   kindLabel,
@@ -12,6 +13,10 @@ test('kind and status labels match the leave UI copy', () => {
   expect(statusDisplay('pending').label).toBe('Waiting');
   expect(statusDisplay('approved').label).toBe('Approved');
   expect(statusDisplay('rejected').label).toBe('Declined');
+});
+
+test('leave notes allow 1000 characters', () => {
+  expect(LEAVE_NOTE_MAX).toBe(1000);
 });
 
 test('week helpers stay on Monday and shift by whole days', () => {

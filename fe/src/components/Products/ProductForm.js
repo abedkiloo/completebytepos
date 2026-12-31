@@ -8,7 +8,7 @@ import { useProductVariantsEnabled } from '../../hooks/useProductVariantsEnabled
 import SearchableSelect from '../Shared/SearchableSelect';
 import CommitConfirm from '../Shared/CommitConfirm';
 import CenterScreenLoader from '../Shared/CenterScreenLoader';
-import { productCommitRows } from '../../utils/formCommitSummary';
+import { productCommitRows, productPriceHoldCommitNote } from '../../utils/formCommitSummary';
 import CategoryForm from './CategoryForm';
 import SupplierForm from '../Suppliers/SupplierForm';
 import {
@@ -71,7 +71,9 @@ const defaultFieldAccess = (catalogOnly, financialFieldsLocked) => ({
  *
  * Price and cost are 0–99999999.99. When the inventory hold setting is on
  * and shop stock remains, a save queues the new amounts until that stock
- * finishes. Quantity on this form is not changed for an existing product.
+ * finishes. The confirm dialog states whether remaining pieces keep the
+ * current amounts or every remaining piece takes the new amounts.
+ * Quantity on this form is not changed for an existing product.
  *
  * @param {object} props
  * @param {object|null} props.product - Existing product, or null when creating.
@@ -601,6 +603,20 @@ const ProductForm = ({
     sensitiveProductEdit || sensitiveVariantDraftApplies || forceShowChangeReason;
 
   const pendingCost = proposedPendingCost(pendingApproval);
+  const priceHoldConfirmNote = productPriceHoldCommitNote({
+    isEdit: !!product,
+    hasVariants: !!formData.has_variants,
+    holdOldPrice,
+    stockQuantity: product?.stock_quantity,
+    nextPrice: formData.selling_price,
+    livePrice: product?.selling_price ?? product?.price,
+    nextCost: formData.cost,
+    liveCost: product?.cost,
+    includeCost: showCostField,
+  });
+  const productConfirmDescription = priceHoldConfirmNote
+    ? `Review the product details, then confirm to save. ${priceHoldConfirmNote}`
+    : 'Review the product details, then confirm to save.';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1444,8 +1460,8 @@ const ProductForm = ({
           if (!open && !loading) setShowCommitConfirm(false);
         }}
         title={product ? 'Update this product?' : 'Create this product?'}
-        description="Review the product details, then confirm to save."
-        rows={productCommitRows(formData, { isEdit: !!product })}
+        description={productConfirmDescription}
+        rows={productCommitRows(formData, { isEdit: !!product, includeCost: showCostField })}
         submitting={loading}
         confirmText={product ? 'Confirm & update' : 'Confirm & create'}
         onConfirm={confirmCommit}

@@ -139,7 +139,7 @@ class LeaveRequestTests(TestCase):
         huge = self._client(self.sales).post('/api/employees/leave-requests/', {
             'kind': 'leave',
             'day': self.day.isoformat(),
-            'note': 'x' * 301,
+            'note': 'x' * 1001,
         }, format='json')
         self.assertEqual(huge.status_code, 400, huge.data)
         broken = self._client(self.sales).post('/api/employees/leave-requests/', {
@@ -152,7 +152,7 @@ class LeaveRequestTests(TestCase):
             'day': (timezone.localdate() + timedelta(days=91)).isoformat(),
         }, format='json')
         self.assertEqual(far.status_code, 400, far.data)
-        self.assertFalse(LeaveRequest.objects.filter(user=self.sales, note='x' * 301).exists())
+        self.assertFalse(LeaveRequest.objects.filter(user=self.sales, note='x' * 1001).exists())
 
     def test_anonymous_and_a_switched_off_feature_are_blocked(self):
         anonymous = APIClient().get('/api/employees/leave-requests/')

@@ -2,6 +2,82 @@
  * Summary rows for web pre-commit dialogs (create/update/send/toggle).
  */
 
+/**
+ * True when two money amounts differ by more than half a cent.
+ *
+ * Empty or non-numeric values fall back to a string compare. Null and
+ * undefined are treated as empty.
+ *
+ * @param {string|number|null|undefined} next - Proposed amount.
+ * @param {string|number|null|undefined} current - Live catalog amount.
+ * @returns {boolean}
+ */
+export function moneyAmountChanged(next, current) {
+  const left = Number(next);
+  const right = Number(current);
+  if (!Number.isFinite(left) || !Number.isFinite(right)) {
+    return String(next ?? '') !== String(current ?? '');
+  }
+  return Math.abs(left - right) > 0.001;
+}
+
+/**
+ * Confirm-dialog note for whether a price or cost edit rewrites remaining stock.
+ *
+ * Returns an empty string when this is a create, the product has variants, or
+ * neither selling price nor cost changed. Stock below 0 is treated as 0.
+ * Quantity 0 applies immediately. When the hold setting is on, pieces already
+ * in stock keep the current amounts until they finish. When it is off, the new
+ * amounts apply to every remaining piece at once. Completed sales stay unchanged.
+ *
+ * @param {object} [options]
+ * @param {boolean} [options.isEdit=false] - True when updating an existing product.
+ * @param {boolean} [options.hasVariants=false] - Variant parents price each size.
+ * @param {boolean} [options.holdOldPrice=true] - Inventory hold setting. Missing is on.
+ * @param {number|string} [options.stockQuantity=0] - Current shop quantity.
+ * @param {string|number} [options.nextPrice] - Selling price about to be saved.
+ * @param {string|number} [options.livePrice] - Selling price remaining stock still uses.
+ * @param {string|number} [options.nextCost] - Cost about to be saved.
+ * @param {string|number} [options.liveCost] - Cost remaining stock still uses.
+ * @param {boolean} [options.includeCost=true] - False when the role cannot see cost.
+ * @returns {string} Empty when no price or cost change needs a stock-effect note.
+ */
+export function productPriceHoldCommitNote({
+  isEdit = false,
+  hasVariants = false,
+  holdOldPrice = true,
+  stockQuantity = 0,
+  nextPrice,
+  livePrice,
+  nextCost,
+  liveCost,
+  includeCost = true,
+} = {}) {
+  if (!isEdit || hasVariants) return '';
+  const priceChanged = moneyAmountChanged(nextPrice, livePrice);
+  const costChanged = includeCost && moneyAmountChanged(nextCost, liveCost);
+  if (!priceChanged && !costChanged) return '';
+
+  let amounts = 'selling price';
+  if (priceChanged && costChanged) amounts = 'selling price and cost';
+  else if (costChanged) amounts = 'cost';
+
+  const qty = Math.max(0, Number(stockQuantity) || 0);
+  if (qty === 0) {
+    return `Quantity is 0, so the new ${amounts} apply immediately.`;
+  }
+  if (holdOldPrice !== false) {
+    return (
+      `Pieces already in stock keep the current ${amounts} until they finish. ` +
+      'The new amounts apply after that quantity is gone, and to any new quantity added.'
+    );
+  }
+  return (
+    `The new ${amounts} apply to every remaining piece at once. ` +
+    'Completed sales stay unchanged.'
+  );
+}
+
 export function compactCommitRows(rows = []) {
   return (Array.isArray(rows) ? rows : []).filter(
     (row) => row && row.label != null && row.value != null && row.value !== '',
@@ -115,9 +191,18 @@ export function supplierCommitRows(form = {}, { isEdit = false } = {}) {
   ]);
 }
 
-export function productCommitRows(form = {}, { isEdit = false } = {}) {
+/**
+ * Summary rows for the product create/update confirm dialog.
+ *
+ * @param {object} [form] - Product form values.
+ * @param {object} [options]
+ * @param {boolean} [options.isEdit=false] - True when updating an existing product.
+ * @param {boolean} [options.includeCost=true] - False omits cost so hidden-cost roles cannot see it.
+ * @returns {Array<{label: string, value: string, emphasis?: boolean}>}
+ */
+export function productCommitRows(form = {}, { isEdit = false, includeCost = true } = {}) {
   const selling = String(form.selling_price || form.price || '0');
-  const cost = form.cost === '' || form.cost == null ? '' : String(form.cost);
+  const cost = !includeCost || form.cost === '' || form.cost == null ? '' : String(form.cost);
   return compactCommitRows([
     { label: 'Product', value: form.name || '—', emphasis: true },
     form.has_variants

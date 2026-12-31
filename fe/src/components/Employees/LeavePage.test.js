@@ -32,6 +32,7 @@ jest.mock('../../services/api', () => ({
     list: jest.fn(),
     create: jest.fn(),
     decide: jest.fn(),
+    updateNote: jest.fn(),
     allowance: jest.fn(),
     saveAllowance: jest.fn(),
     coverage: jest.fn(),

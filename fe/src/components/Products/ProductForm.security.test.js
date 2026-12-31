@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { installLocalStorageMock } from '../../test-utils';
 
 jest.mock(
@@ -82,6 +82,39 @@ describe('ProductForm security', () => {
     );
     expect(screen.queryByDisplayValue('77.77')).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue('88.88')).not.toBeInTheDocument();
+    expect(screen.queryByText(/77\.77/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/88\.88/)).not.toBeInTheDocument();
+  });
+
+  test('confirm note does not leak cost amounts when the role cannot see cost', async () => {
+    render(
+      <ProductForm
+        product={{
+          id: 3,
+          name: 'Secret Cost Oil',
+          category: 1,
+          price: '100.00',
+          selling_price: '100.00',
+          mrp: '200.00',
+          cost: '77.77',
+          queued_cost: '88.88',
+          stock_quantity: 4,
+          has_variants: false,
+        }}
+        categories={[{ id: 1, name: 'Grocery' }]}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+        showCost={false}
+        fieldAccess={{ catalog: true, pricing: true, cost: false, stock: false }}
+      />
+    );
+    fireEvent.change(document.querySelector('input[name="selling_price"]'), {
+      target: { name: 'selling_price', value: '180.00' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update/i }));
+    expect(
+      await screen.findByText(/keep the current selling price until they finish/i)
+    ).toBeInTheDocument();
     expect(screen.queryByText(/77\.77/)).not.toBeInTheDocument();
     expect(screen.queryByText(/88\.88/)).not.toBeInTheDocument();
   });

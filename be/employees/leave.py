@@ -8,6 +8,7 @@ directors. A person cannot decide their own day.
 Public entry points:
     - ``file_leave`` — create one pending day
     - ``decide_leave`` — approve or reject
+    - ``update_leave_decision_note`` — edit the manager note after a decision
     - ``leave_rows`` — the list the signed-in person may see
 """
 
@@ -26,7 +27,7 @@ from employees.models import LeaveRequest
 
 logger = logging.getLogger(__name__)
 
-NOTE_MAX = 300
+NOTE_MAX = 1000
 LIST_MAX = 100
 PEOPLE_MAX = 200
 LEAVE_DAY_MAX = 31
@@ -331,7 +332,7 @@ def file_leave(user, *, kind: str, day, note: str = '') -> LeaveRequest:
         kind: ``leave`` or ``sick``.
         day: datetime.date. Leave is today through 90 days. Sick is
             2 days back through 30 days ahead.
-        note: Optional reason, 0–300 characters.
+        note: Optional reason, 0–1000 characters.
 
     Returns:
         LeaveRequest: Status ``pending``.
@@ -376,7 +377,7 @@ def decide_leave(actor, leave: LeaveRequest, *, decision: str, note: str = '') -
         actor: Manager or director. Not the requester.
         leave: Pending request.
         decision: ``approved`` or ``rejected``.
-        note: Reason to staff, 0–300 characters. Required (non-blank) when
+        note: Reason to staff, 0–1000 characters. Required (non-blank) when
             declining; optional when approving.
 
     Returns:
@@ -407,6 +408,48 @@ def decide_leave(actor, leave: LeaveRequest, *, decision: str, note: str = '') -
     leave.decided_at = timezone.now()
     leave.save(update_fields=['status', 'decision_note', 'decided_by', 'decided_at'])
     _notify_decision(leave)
+    return leave
+
+
+def update_leave_decision_note(actor, leave: LeaveRequest, *, note: str = '') -> LeaveRequest:
+    """
+    Change the manager note on a day that is already decided.
+
+    The approve or decline itself stays. Staff still see the updated note.
+    A declined day still needs a non-blank note. This does not send SMS.
+
+    Args:
+        actor: Manager or director who may decide this request. Not the
+            requester.
+        leave: Approved or rejected request.
+        note: Replacement note, 0–1000 characters. Required (non-blank)
+            when the day was declined.
+
+    Returns:
+        LeaveRequest: Updated row. ``status``, ``decided_by``, and
+        ``decided_at`` are unchanged.
+
+    Raises:
+        PermissionDenied: This person cannot decide this request.
+        ValidationError: The day is still pending, the note is too long,
+            or a declined day was given a blank note.
+
+    Side effects:
+        Writes ``decision_note`` only.
+    """
+    text = (note or '').strip()
+    if len(text) > NOTE_MAX:
+        raise ValidationError({'note': f'Keep the note to {NOTE_MAX} characters.'})
+    if leave.status == LeaveRequest.STATUS_PENDING:
+        raise ValidationError({'status': 'Decide this request before editing the note.'})
+    if leave.status not in (LeaveRequest.STATUS_APPROVED, LeaveRequest.STATUS_REJECTED):
+        raise ValidationError({'status': 'This request cannot take a manager note.'})
+    if leave.status == LeaveRequest.STATUS_REJECTED and not text:
+        raise ValidationError({'note': 'Add a note to staff when you decline.'})
+    if not may_decide(actor, leave):
+        raise PermissionDenied('You cannot edit this note.')
+    leave.decision_note = text
+    leave.save(update_fields=['decision_note'])
     return leave
 
 
@@ -795,11 +838,11 @@ def row_payload(leave: LeaveRequest, viewer) -> dict:
 
     Args:
         leave: Saved request.
-        viewer: Signed-in user. Used only for ``can_decide``.
+        viewer: Signed-in user. Used for ``can_decide`` and ``can_edit_note``.
 
     Returns:
-        dict. Includes requester/manager notes and decision metadata.
-        No phone numbers. No writes.
+        dict. Includes requester/manager notes, decision metadata,
+        ``can_decide``, and ``can_edit_note``. No phone numbers. No writes.
     """
     return {
         'id': leave.id,
@@ -813,6 +856,10 @@ def row_payload(leave: LeaveRequest, viewer) -> dict:
         'decided_by_name': _name(leave.decided_by) if leave.decided_by_id else '',
         'decided_at': leave.decided_at.isoformat() if leave.decided_at else '',
         'can_decide': leave.status == LeaveRequest.STATUS_PENDING and may_decide(viewer, leave),
+        'can_edit_note': (
+            leave.status in (LeaveRequest.STATUS_APPROVED, LeaveRequest.STATUS_REJECTED)
+            and may_decide(viewer, leave)
+        ),
     }
 
 

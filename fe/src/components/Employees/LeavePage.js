@@ -34,6 +34,7 @@ import {
 import LeaveDayDetail from './LeaveDayDetail';
 import {
   LEAVE_KINDS,
+  LEAVE_NOTE_MAX,
   addDays,
   formatLeaveDay,
   kindLabel,
@@ -48,6 +49,7 @@ import {
  *
  * Managers toggle Requests | Team coverage. Allowance configuration lives on
  * ``/employees/leave/settings``. Day detail always shows staff and manager notes.
+ * After a decision, a manager may edit the manager note.
  *
  * @returns {JSX.Element}
  */
@@ -147,6 +149,36 @@ export default function LeavePage() {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('day');
     setSearchParams(nextParams);
+  };
+
+  /**
+   * Save a manager note on a decided day. Status stays the same.
+   *
+   * @param {object} row - Leave row. ``status`` is ``approved`` or ``rejected``.
+   * @param {string} note - Replacement note, 0–1000 characters. Required when
+   *   ``row.status`` is ``rejected``.
+   * @returns {Promise<void>}
+   */
+  const saveNote = async (row, note) => {
+    if (row.status === 'rejected' && !(note || '').trim()) {
+      toast.error('Add a note to staff when you decline.');
+      return;
+    }
+    setDecidingId(row.id);
+    try {
+      await leaveAPI.updateNote(row.id, { note: note || '' });
+      toast.success('Manager note saved.');
+      closeDetail();
+      await load();
+      if (view === 'coverage') await loadCoverage();
+    } catch (error) {
+      const data = error.response?.data || {};
+      toast.error(
+        data.note?.[0] || data.note || data.detail || 'That note was not saved.'
+      );
+    } finally {
+      setDecidingId(null);
+    }
   };
 
   const decide = async (row, decision, note) => {
@@ -312,6 +344,7 @@ export default function LeavePage() {
           onPersonFilter={setPersonFilter}
           onSelect={openDetail}
           onDecide={decide}
+          onSaveNote={saveNote}
           decidingId={decidingId}
         />
       ) : (
@@ -339,6 +372,7 @@ export default function LeavePage() {
         open={Boolean(selected)}
         onClose={closeDetail}
         onDecide={canApprove ? decide : undefined}
+        onSaveNote={canApprove ? saveNote : undefined}
         deciding={selected ? decidingId === selected.id : false}
       />
     </PageShell>
@@ -482,6 +516,7 @@ function ApprovalsView({
   onPersonFilter,
   onSelect,
   onDecide,
+  onSaveNote,
   decidingId,
 }) {
   const list = rows;
@@ -608,6 +643,7 @@ function ApprovalsView({
               <ApprovalsDetail
                 row={active}
                 onDecide={onDecide}
+                onSaveNote={onSaveNote}
                 deciding={decidingId === active.id}
               />
             )}
@@ -621,18 +657,29 @@ function ApprovalsView({
 /**
  * Inline detail for the approvals right pane (same note rules as the dialog).
  *
+ * After a decision, ``row.can_edit_note`` shows an editable manager note
+ * (0–1000 characters) and Save note. A declined day still needs a non-blank note.
+ *
  * @param {object} props
+ * @param {object} props.row - Leave row payload.
+ * @param {(row: object, decision: string, note: string) => Promise<void>} [props.onDecide]
+ * @param {(row: object, note: string) => Promise<void>} [props.onSaveNote]
+ * @param {boolean} props.deciding - True while decide or note save is in flight.
  * @returns {JSX.Element}
  */
-function ApprovalsDetail({ row, onDecide, deciding }) {
+function ApprovalsDetail({ row, onDecide, onSaveNote, deciding }) {
   const [note, setNote] = useState('');
+  const [editNote, setEditNote] = useState('');
   useEffect(() => {
     setNote('');
-  }, [row.id]);
+    setEditNote((row.decision_note || '').trim());
+  }, [row.id, row.decision_note]);
 
   const status = statusDisplay(row.status);
   const staffNote = (row.note || '').trim();
   const managerNote = (row.decision_note || '').trim();
+  const canEditNote = Boolean(row.can_edit_note && onSaveNote);
+  const editDeclineBlocked = row.status === 'rejected' && !editNote.trim();
 
   return (
     <div className="space-y-4" data-testid="leave-approvals-detail">
@@ -664,6 +711,27 @@ function ApprovalsDetail({ row, onDecide, deciding }) {
           <p className="text-sm text-muted-foreground" data-testid="leave-manager-note">
             Waiting for decision.
           </p>
+        ) : canEditNote ? (
+          <div className="space-y-2">
+            <textarea
+              id="approvals-edit-manager-note"
+              aria-label="Note from manager"
+              rows={5}
+              maxLength={LEAVE_NOTE_MAX}
+              className="min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={editNote}
+              onChange={(event) => setEditNote(event.target.value)}
+              placeholder={row.status === 'rejected' ? 'Required when you decline' : 'Optional note to staff'}
+              data-testid="leave-manager-note"
+            />
+            <Button
+              type="button"
+              disabled={deciding || editDeclineBlocked}
+              onClick={() => onSaveNote(row, editNote.trim())}
+            >
+              Save note
+            </Button>
+          </div>
         ) : managerNote ? (
           <p
             className={
@@ -689,8 +757,8 @@ function ApprovalsDetail({ row, onDecide, deciding }) {
             <textarea
               id="approvals-decision-note"
               aria-label="Note to staff"
-              rows={3}
-              maxLength={300}
+              rows={5}
+              maxLength={LEAVE_NOTE_MAX}
               className="min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={note}
               onChange={(event) => setNote(event.target.value)}
@@ -934,14 +1002,14 @@ function RequestLeaveDialog({ open, onClose, allowance, onSubmitted }) {
             <textarea
               id="leave-note"
               aria-label="Note"
-              rows={3}
-              maxLength={300}
+              rows={5}
+              maxLength={LEAVE_NOTE_MAX}
               placeholder="Optional reason or handover note…"
               className="min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
-            <p className="text-xs text-muted-foreground">{note.length}/300</p>
+            <p className="text-xs text-muted-foreground">{note.length}/{LEAVE_NOTE_MAX}</p>
           </div>
 
           <Card className="bg-muted/30">

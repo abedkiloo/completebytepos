@@ -1050,12 +1050,17 @@ export const permissionsAPI = {
   byDomain: () => api.get('/accounts/permissions/by_domain/'),
 };
 
-/** Field / visit orders — admin pack board under Sales. */
-/** Stock a field agent carries out, sells from, and accounts for on return. */
+/**
+ * One-day leave and sick-day HTTP helpers.
+ *
+ * ``updateNote`` patches a decided manager note (0–1000 characters). A declined
+ * day still needs a non-blank note. Status is not changed.
+ */
 export const leaveAPI = {
   list: (params) => api.get('/employees/leave-requests/', { params }),
   create: (data) => api.post('/employees/leave-requests/', data),
   decide: (id, data) => api.post(`/employees/leave-requests/${id}/decide/`, data),
+  updateNote: (id, data) => api.patch(`/employees/leave-requests/${id}/note/`, data),
   allowance: () => api.get('/employees/leave-allowance/'),
   saveAllowance: (data) => api.patch('/employees/leave-allowance/', data),
   coverage: (params) => api.get('/employees/leave-coverage/', { params }),

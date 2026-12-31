@@ -11,6 +11,8 @@ import {
   customerCommitRows,
   supplierCommitRows,
   productCommitRows,
+  productPriceHoldCommitNote,
+  moneyAmountChanged,
   categoryCommitRows,
   moduleToggleRows,
   attributeDeleteRows,
@@ -78,6 +80,11 @@ describe('formCommitSummary', () => {
     expect(productCommitRows({ name: 'Nail', selling_price: 10, mrp: 12, sku: 'N1', cost: 4, stock_quantity: 6 }).find((r) => r.label === 'SKU').value).toBe('N1');
     expect(productCommitRows({ name: 'Nail', selling_price: 10 })[1].value).toBe('10');
     expect(productCommitRows({ price: 8 })[1].value).toBe('8');
+    expect(
+      productCommitRows({ name: 'Oil', selling_price: 10, cost: 4 }, { includeCost: false }).find(
+        (r) => r.label === 'Cost'
+      )
+    ).toBeUndefined();
     expect(categoryCommitRows()[0].label).toBe('Category');
     expect(categoryCommitRows({ name: 'Soda', description: 'Cold' }, { isSubcategory: true })[0].label).toBe('Subcategory');
     expect(moduleToggleRows()[1].value).toBe('Disabled');
@@ -109,5 +116,102 @@ describe('formCommitSummary', () => {
     expect(saleRollbackRows({ sale_number: 'S-1', total: 100 }, 'wrong till')[2].value).toContain(
       'admin approval'
     );
+  });
+});
+
+describe('productPriceHoldCommitNote', () => {
+  test('moneyAmountChanged treats empty and half-cent bounds', () => {
+    expect(moneyAmountChanged('100.00', '100')).toBe(false);
+    expect(moneyAmountChanged('180', '100')).toBe(true);
+    expect(moneyAmountChanged('', '')).toBe(false);
+    expect(moneyAmountChanged(null, undefined)).toBe(false);
+    expect(moneyAmountChanged('x', 'y')).toBe(true);
+  });
+
+  test('hold on keeps current stock until it finishes', () => {
+    expect(
+      productPriceHoldCommitNote({
+        isEdit: true,
+        holdOldPrice: true,
+        stockQuantity: 10,
+        nextPrice: '180',
+        livePrice: '100',
+        nextCost: '55',
+        liveCost: '40',
+      })
+    ).toMatch(/keep the current selling price and cost until they finish/i);
+  });
+
+  test('hold off applies the new amounts to every remaining piece', () => {
+    expect(
+      productPriceHoldCommitNote({
+        isEdit: true,
+        holdOldPrice: false,
+        stockQuantity: 10,
+        nextPrice: '180',
+        livePrice: '100',
+        nextCost: '40',
+        liveCost: '40',
+      })
+    ).toMatch(/every remaining piece at once/i);
+  });
+
+  test('quantity zero applies immediately and create or unchanged edits stay silent', () => {
+    expect(
+      productPriceHoldCommitNote({
+        isEdit: true,
+        holdOldPrice: true,
+        stockQuantity: 0,
+        nextPrice: '180',
+        livePrice: '100',
+      })
+    ).toMatch(/Quantity is 0/i);
+    expect(productPriceHoldCommitNote({ isEdit: false, nextPrice: '180', livePrice: '100' })).toBe('');
+    expect(
+      productPriceHoldCommitNote({
+        isEdit: true,
+        nextPrice: '100',
+        livePrice: '100.00',
+        nextCost: '40',
+        liveCost: '40',
+      })
+    ).toBe('');
+    expect(
+      productPriceHoldCommitNote({
+        isEdit: true,
+        hasVariants: true,
+        nextPrice: '180',
+        livePrice: '100',
+      })
+    ).toBe('');
+  });
+
+  test('hidden cost talks about selling price only', () => {
+    const note = productPriceHoldCommitNote({
+      isEdit: true,
+      holdOldPrice: true,
+      stockQuantity: 4,
+      nextPrice: '180',
+      livePrice: '100',
+      nextCost: '88.88',
+      liveCost: '77.77',
+      includeCost: false,
+    });
+    expect(note).toMatch(/selling price/);
+    expect(note).not.toMatch(/77\.77|88\.88|cost/i);
+  });
+
+  test('repeated notes stay stable', () => {
+    for (let i = 0; i < 200; i += 1) {
+      expect(
+        productPriceHoldCommitNote({
+          isEdit: true,
+          holdOldPrice: i % 2 === 0,
+          stockQuantity: 8,
+          nextPrice: String(110 + i),
+          livePrice: '100',
+        })
+      ).toBeTruthy();
+    }
   });
 });

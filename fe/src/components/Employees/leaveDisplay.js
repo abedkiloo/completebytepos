@@ -2,6 +2,9 @@
  * Shared leave labels and status pills for My leave, approvals, and coverage.
  */
 
+/** Staff and manager leave notes, 0–1000 characters. */
+export const LEAVE_NOTE_MAX = 1000;
+
 export const LEAVE_KINDS = [
   { id: 'leave', label: 'Annual leave', short: 'Annual' },
   { id: 'sick', label: 'Sick leave', short: 'Sick' },

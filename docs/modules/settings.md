@@ -38,7 +38,7 @@ Typed store knobs: `module_settings_registry.py`. Agent checklist:
 - **ModuleFeature** = sellable capability inside a module.
 - **ModuleSetting** = how this store runs an installed capability.
 - Enforce on API + nav; missing rows default **enabled** (fail-open).
-- Inventory setting `hold_old_price_until_stock_finishes` (default on) keeps old selling price and cost on pieces already in stock until that quantity finishes.
+- Inventory setting `hold_old_price_until_stock_finishes` (default on) keeps old selling price and cost on pieces already in stock until that quantity finishes. The product confirm dialog states whether remaining stock keeps the current amounts or every remaining piece takes the new amounts.
 
 ## Gaps
 

@@ -146,6 +146,7 @@ class LeaveRequest(models.Model):
 
     A staff request waits for a manager. A manager request waits for a
     director. The person who asked cannot decide their own day.
+    Staff and manager notes are each 0–1000 characters.
     """
 
     KIND_LEAVE = 'leave'
@@ -170,14 +171,14 @@ class LeaveRequest(models.Model):
     )
     kind = models.CharField(max_length=8, choices=KIND_CHOICES)
     day = models.DateField()
-    note = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=1000, blank=True)
     status = models.CharField(
         max_length=12,
         choices=STATUS_CHOICES,
         default=STATUS_PENDING,
         db_index=True,
     )
-    decision_note = models.CharField(max_length=300, blank=True)
+    decision_note = models.CharField(max_length=1000, blank=True)
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
