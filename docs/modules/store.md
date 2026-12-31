@@ -54,6 +54,8 @@ Permissions: `store.view`, `store.request`, `store.receive`, `store.count`, `sto
 
 API + nav gated. Shop request/send/receive/return also require the sales module.
 
+Web UI is one job at a time. Sidebar: Store (to-do home), Stock, Receive goods, Store vs shop. Home shows Receive / Send / Ask / Return cards and a to-do list. Each screen has its own title and one-line job. Waiting documents sit above “start another” on send, request, and return. Each document has one confirm that saves the count and finishes that step. While that panel is open, the list buttons pause. Old `?view=` links still open the matching job.
+
 After deploy run:
 
 ```bash

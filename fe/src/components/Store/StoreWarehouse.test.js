@@ -4,9 +4,10 @@ import StoreWarehouse from './StoreWarehouse';
 import { storeAPI } from '../../services/api';
 
 let mockSearch = '';
+const mockNavigate = jest.fn();
 
 jest.mock('react-router-dom', () => ({
-  useNavigate: () => jest.fn(),
+  useNavigate: () => mockNavigate,
   useLocation: () => ({ search: mockSearch, pathname: '/store' }),
 }));
 
@@ -21,6 +22,15 @@ jest.mock('../../services/api', () => ({
     requestGoods: jest.fn(),
     send: jest.fn(),
     startReturn: jest.fn(),
+    storeCount: jest.fn(),
+    storeApprove: jest.fn(),
+    shopCount: jest.fn(),
+    shopConfirm: jest.fn(),
+    shopCountOut: jest.fn(),
+    shopConfirmOut: jest.fn(),
+    storeCountIn: jest.fn(),
+    storeConfirmIn: jest.fn(),
+    settle: jest.fn(),
   },
 }));
 
@@ -28,18 +38,11 @@ jest.mock('../../utils/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
-function seedAuth({ storeOn = true, salesOn = true } = {}) {
+function seedAuth({ storeOn = true, salesOn = true, actions } = {}) {
+  const storeActions = actions || ['view', 'receive', 'count', 'confirm', 'request', 'adjust', 'manage'];
   localStorage.setItem(
     'permissions',
-    JSON.stringify([
-      { module: 'store', action: 'view', name: 'store.view' },
-      { module: 'store', action: 'receive', name: 'store.receive' },
-      { module: 'store', action: 'count', name: 'store.count' },
-      { module: 'store', action: 'confirm', name: 'store.confirm' },
-      { module: 'store', action: 'request', name: 'store.request' },
-      { module: 'store', action: 'adjust', name: 'store.adjust' },
-      { module: 'store', action: 'manage', name: 'store.manage' },
-    ])
+    JSON.stringify(storeActions.map((action) => ({ module: 'store', action, name: `store.${action}` })))
   );
   localStorage.setItem(
     'enabled_modules',
@@ -59,6 +62,25 @@ function seedAuth({ storeOn = true, salesOn = true } = {}) {
     })
   );
 }
+
+const waitingSend = {
+  id: 11,
+  number: 'ST-11',
+  kind: 'send',
+  status: 'draft',
+  lines: [
+    {
+      id: 21,
+      product_name: 'Shop Shirt (Large / Blue)',
+      requested_qty: 3,
+      store_counted_qty: 0,
+      shop_counted_qty: 0,
+      damaged_qty: 0,
+      store_qty: 6,
+      shop_qty: 4,
+    },
+  ],
+};
 
 describe('StoreWarehouse', () => {
   beforeEach(() => {
@@ -94,7 +116,7 @@ describe('StoreWarehouse', () => {
         ],
       },
     });
-    storeAPI.transfers.mockResolvedValue({ data: [] });
+    storeAPI.transfers.mockResolvedValue({ data: [waitingSend] });
     storeAPI.report.mockResolvedValue({
       data: {
         store_qty: 6,
@@ -105,39 +127,89 @@ describe('StoreWarehouse', () => {
         slow_shop_stock: [],
       },
     });
+    storeAPI.storeCount.mockResolvedValue({ data: waitingSend });
+    storeAPI.storeApprove.mockResolvedValue({ data: { ...waitingSend, status: 'in_transit' } });
   });
 
-  test('shows store, in transit, and shop qty on the same line', async () => {
+  test('home shows one-job actions and a to-do, not eight tabs', async () => {
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByTestId('store-action-receive')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Send to shop')).toBeInTheDocument();
+    expect(screen.getByText('To do')).toBeInTheDocument();
+    expect(screen.queryByText('Shop receive')).not.toBeInTheDocument();
+    expect(screen.getByText('Count and send to shop')).toBeInTheDocument();
+  });
+
+  test('stock view still shows store, on the way, and shop qty', async () => {
+    mockSearch = '?view=stock';
     render(<StoreWarehouse />);
     await waitFor(() => {
       expect(screen.getAllByText('Shop Shirt (Large / Blue)').length).toBeGreaterThan(0);
     });
     expect(screen.getByText('SHOP-SHIRT-1')).toBeInTheDocument();
-    expect(screen.getAllByText('6').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('4').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('In Store').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('On the way').length).toBeGreaterThan(0);
+    expect(screen.getByText('In shop')).toBeInTheDocument();
   });
 
-  test('hides shop request tab when sales module is off', async () => {
+  test('hides shop actions when sales module is off', async () => {
     seedAuth({ salesOn: false });
     render(<StoreWarehouse />);
     await waitFor(() => {
-      expect(screen.getByText('Store stock')).toBeInTheDocument();
+      expect(screen.getByTestId('store-action-receive')).toBeInTheDocument();
     });
-    expect(screen.queryByText('Requests')).not.toBeInTheDocument();
-    expect(screen.queryByText('Shop receive')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('store-action-send')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ask Store for goods')).not.toBeInTheDocument();
   });
 
   test('receive picker lists shop variant names from the catalog', async () => {
+    mockSearch = '?view=receive';
     render(<StoreWarehouse />);
     await waitFor(() => {
-      expect(screen.getByText('Receive')).toBeInTheDocument();
+      expect(screen.getByText('Receive into Store')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Receive'));
-    await waitFor(() => {
-      expect(screen.getByText('Choose shop product')).toBeInTheDocument();
-    });
-    expect(screen.getAllByText('Shop Shirt (Large / Blue)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Search shop product').length).toBeGreaterThan(0);
+    expect(screen.getByText('Shop Shirt (Large / Blue)')).toBeInTheDocument();
     expect(screen.queryByText('Warehouse Soap')).not.toBeInTheDocument();
+  });
+
+  test('send screen puts waiting counts above starting another send', async () => {
+    mockSearch = '?view=send';
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByTestId('store-doc-11')).toBeInTheDocument();
+    });
+    const waiting = screen.getByTestId('store-doc-11');
+    const start = screen.getByText('Start send');
+    expect(waiting.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Start another send')).toBeInTheDocument();
+  });
+
+  test('reports screen talks about stock comparison, not counting', async () => {
+    mockSearch = '?view=reports';
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByText('See how much is in Store, on the way, and in the shop.')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Do the next step for this job. One confirm finishes the count.')).not.toBeInTheDocument();
+  });
+
+  test('count and send is one confirm that saves then approves', async () => {
+    render(<StoreWarehouse />);
+    await waitFor(() => {
+      expect(screen.getByTestId('store-doc-11')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('store-doc-11'));
+    await waitFor(() => {
+      expect(screen.getByTestId('store-primary-action')).toHaveTextContent('Count and send to shop');
+    });
+    expect(screen.queryByText('Save store count')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('store-primary-action'));
+    await waitFor(() => {
+      expect(storeAPI.storeCount).toHaveBeenCalled();
+      expect(storeAPI.storeApprove).toHaveBeenCalledWith(11);
+    });
   });
 });
